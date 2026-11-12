@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/writtle_share_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/widgets/story_cover_image.dart';
@@ -205,15 +205,19 @@ class _StoryReaderScreenState extends ConsumerState<StoryReaderScreen> {
     }
   }
 
-  void _handleShareStory() {
-    final shareText = '${_story.title}\nBy ${_story.authorName}\n\nOn Writelle';
-    Clipboard.setData(ClipboardData(text: shareText));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Story link and snippet copied to clipboard!'),
-        duration: Duration(seconds: 2),
-      ),
-    );
+  Future<void> _handleShareStory() async {
+    try {
+      await WrittleShareService.shareStory(
+        context: context,
+        story: _story,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to share: $e')),
+        );
+      }
+    }
   }
 
   void _showReportDialog() {
@@ -414,6 +418,8 @@ class _StoryReaderScreenState extends ConsumerState<StoryReaderScreen> {
                 _handleEditStory();
               } else if (val == 'delete') {
                 _handleDeleteStory();
+              } else if (val == 'share') {
+                _handleShareStory();
               } else if (val == 'report') {
                 _showReportDialog();
               }
@@ -444,6 +450,16 @@ class _StoryReaderScreenState extends ConsumerState<StoryReaderScreen> {
                     ],
                   ),
                 ),
+              const PopupMenuItem(
+                value: 'share',
+                child: Row(
+                  children: [
+                    Icon(Icons.share_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('Share Tale'),
+                  ],
+                ),
+              ),
               if (!_isAuthor)
                 const PopupMenuItem(
                   value: 'report',
