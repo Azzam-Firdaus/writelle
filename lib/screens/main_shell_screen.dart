@@ -134,7 +134,6 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(authStateProvider);
     ref.watch(isAuthenticatedProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final navBgColor = isDark ? AppColors.espresso : AppColors.pureWhite;

@@ -38,7 +38,8 @@ class FollowRepository {
             .select('id')
             .eq('follower_id', followerId)
             .eq('following_id', followingId)
-            .maybeSingle();
+            .maybeSingle()
+            .timeout(const Duration(seconds: 4));
 
         final isF = res != null;
         _updateLocalCache(followerId, followingId, isF);
@@ -70,7 +71,7 @@ class FollowRepository {
         await _supabase.from('follows').insert({
           'follower_id': followerId,
           'following_id': followingId,
-        });
+        }).timeout(const Duration(seconds: 4));
       } catch (e) {
         debugPrint('[FollowRepository] Remote follow insert fallback: $e');
       }
@@ -92,7 +93,8 @@ class FollowRepository {
             .from('follows')
             .delete()
             .eq('follower_id', followerId)
-            .eq('following_id', followingId);
+            .eq('following_id', followingId)
+            .timeout(const Duration(seconds: 4));
       } catch (e) {
         debugPrint('[FollowRepository] Remote follow delete fallback: $e');
       }
@@ -106,7 +108,8 @@ class FollowRepository {
         final res = await _supabase
             .from('follows')
             .select('id')
-            .eq('following_id', userId);
+            .eq('following_id', userId)
+            .timeout(const Duration(seconds: 4));
         return (res as List).length;
       } catch (e) {
         debugPrint('[FollowRepository.getFollowersCount] notice: $e');
@@ -122,7 +125,8 @@ class FollowRepository {
         final res = await _supabase
             .from('follows')
             .select('id')
-            .eq('follower_id', userId);
+            .eq('follower_id', userId)
+            .timeout(const Duration(seconds: 4));
         return (res as List).length;
       } catch (e) {
         debugPrint('[FollowRepository.getFollowingCount] notice: $e');

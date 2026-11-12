@@ -205,45 +205,41 @@ class AuthRepository {
     final user = client.auth.currentUser;
     if (user == null) return null;
 
-    final response = await client
-        .from('profiles')
-        .select()
-        .eq('id', user.id)
-        .maybeSingle();
+    try {
+      final response = await client
+          .from('profiles')
+          .select()
+          .eq('id', user.id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 7));
 
-    if (response == null) {
-      // Fallback: If handle_new_user trigger did not run, auto-provision profile from OAuth metadata
-      final meta = user.userMetadata ?? {};
-      final rawName = meta['full_name'] as String? ??
-          meta['name'] as String? ??
-          meta['user_name'] as String? ??
-          'Author_${user.id.length >= 6 ? user.id.substring(0, 6) : user.id}';
-      final avatar = meta['avatar_url'] as String? ?? meta['picture'] as String?;
-      final sanitizedPenName = rawName.trim().length > 32
-          ? rawName.trim().substring(0, 32)
-          : (rawName.trim().isEmpty ? 'Author_${user.id.substring(0, 6)}' : rawName.trim());
-
-      try {
-        final inserted = await client.from('profiles').insert({
-          'id': user.id,
-          'pen_name': sanitizedPenName,
-          'avatar_url': avatar,
-          'role': 'user',
-        }).select().single();
-        return UserProfileModel.fromMap(inserted);
-      } catch (insertErr) {
-        debugPrint('Auto-provisioning profile fallback notice: $insertErr');
-        return UserProfileModel(
-          id: user.id,
-          penName: sanitizedPenName,
-          avatarUrl: avatar,
-          role: 'user',
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        );
+      if (response != null) {
+        return UserProfileModel.fromMap(response);
       }
+    } catch (e) {
+      debugPrint('[AuthRepository.getCurrentProfile] Remote query notice: $e');
     }
-    return UserProfileModel.fromMap(response);
+
+    // Graceful offline fallback from local user metadata so profile never hangs
+    final meta = user.userMetadata ?? {};
+    final rawName = meta['full_name'] as String? ??
+        meta['name'] as String? ??
+        meta['pen_name'] as String? ??
+        meta['user_name'] as String? ??
+        (user.email != null ? user.email!.split('@').first : 'Author_${user.id.length >= 6 ? user.id.substring(0, 6) : user.id}');
+    final avatar = meta['avatar_url'] as String? ?? meta['picture'] as String?;
+    final sanitizedPenName = rawName.trim().length > 32
+        ? rawName.trim().substring(0, 32)
+        : (rawName.trim().isEmpty ? 'Author_${user.id.substring(0, 6)}' : rawName.trim());
+
+    return UserProfileModel(
+      id: user.id,
+      penName: sanitizedPenName,
+      avatarUrl: avatar,
+      role: 'user',
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
   }
 
   /// Fetches a user profile by user ID
@@ -386,108 +382,119 @@ class AuthRepository {
     final user = client.auth.currentUser;
     if (user == null) return [];
 
-    var query = client
-        .from('stories')
-        .select('*, categories:category_id(name, slug)')
-        .eq('user_id', user.id)
-        .isFilter('deleted_at', null);
+    try {
+      var query = client
+          .from('stories')
+          .select('*, categories:category_id(name, slug)')
+          .eq('user_id', user.id)
+          .isFilter('deleted_at', null);
 
-    if (draftsOnly) {
-      query = query.eq('status', 'draft');
-    } else {
-      query = query.eq('status', 'published');
-    }
-
-    final response = await query.order('created_at', ascending: false);
-    final storyList = response as List;
-    final storyIds = storyList.map((item) => (item as Map<String, dynamic>)['id'] as String).toList();
-
-    final Map<String, int> likesCountMap = {};
-    final Set<String> userLikedStoryIds = {};
-    final Set<String> userBookmarkedStoryIds = {};
-
-    if (storyIds.isNotEmpty) {
-      await Future.wait([
-        // 1. Fetch likes count and check if current user liked
-        () async {
-          try {
-            final likesRes = await client
-                .from('likes')
-                .select('story_id, user_id')
-                .inFilter('story_id', storyIds);
-            for (final item in likesRes as List) {
-              final sId = item['story_id'] as String?;
-              final uId = item['user_id'] as String?;
-              if (sId != null) {
-                likesCountMap[sId] = (likesCountMap[sId] ?? 0) + 1;
-                if (uId == user.id) {
-                  userLikedStoryIds.add(sId);
-                }
-              }
-            }
-          } catch (e) {
-            debugPrint('[AuthRepository] getMyStories likes notice: $e');
-          }
-        }(),
-        // 2. Fetch bookmarks for current user
-        () async {
-          try {
-            final bookmarksRes = await client
-                .from('bookmarks')
-                .select('story_id')
-                .eq('user_id', user.id)
-                .inFilter('story_id', storyIds);
-            for (final item in bookmarksRes as List) {
-              final sId = item['story_id'] as String?;
-              if (sId != null) {
-                userBookmarkedStoryIds.add(sId);
-              }
-            }
-          } catch (e) {
-            debugPrint('[AuthRepository] getMyStories bookmarks notice: $e');
-          }
-        }(),
-      ]);
-    }
-
-    return storyList.map((item) {
-      final map = item as Map<String, dynamic>;
-      String catName = 'General';
-      String catSlug = 'general';
-      if (map['categories'] != null && map['categories'] is Map) {
-        catName = map['categories']['name'] as String? ?? 'General';
-        catSlug = map['categories']['slug'] as String? ?? 'general';
+      if (draftsOnly) {
+        query = query.eq('status', 'draft');
+      } else {
+        query = query.eq('status', 'published');
       }
 
-      final storyId = map['id'] as String;
-      final dbCover = map['cover_url'] as String?;
-      final resolvedCover = (dbCover != null && dbCover.trim().isNotEmpty)
-          ? dbCover.trim()
-          : CoverCache.get(storyId);
+      final response = await query
+          .order('created_at', ascending: false)
+          .timeout(const Duration(seconds: 8));
+      final storyList = response as List;
+      final storyIds = storyList.map((item) => (item as Map<String, dynamic>)['id'] as String).toList();
 
-      final likesCount = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
-      final isLiked = userLikedStoryIds.contains(storyId);
-      final isBookmarked = userBookmarkedStoryIds.contains(storyId);
+      final Map<String, int> likesCountMap = {};
+      final Set<String> userLikedStoryIds = {};
+      final Set<String> userBookmarkedStoryIds = {};
 
-      return StoryModel(
-        id: storyId,
-        userId: map['user_id'] as String? ?? user.id,
-        categoryId: map['category_id'] as String,
-        categoryName: catName,
-        categorySlug: catSlug,
-        title: map['title'] as String,
-        content: map['content'] as String,
-        isAnonymous: map['is_anonymous'] as bool? ?? true,
-        authorName: (map['is_anonymous'] as bool? ?? true) ? 'Anonymous' : 'You',
-        publishedAt: map['published_at'] != null ? DateTime.parse(map['published_at'] as String) : null,
-        createdAt: DateTime.parse(map['created_at'] as String),
-        viewsCount: (map['views_count'] as num?)?.toInt() ?? 0,
-        likesCount: likesCount,
-        isLiked: isLiked,
-        isBookmarked: isBookmarked,
-        coverUrl: resolvedCover,
-      );
-    }).toList();
+      if (storyIds.isNotEmpty) {
+        try {
+          await Future.wait([
+            // 1. Fetch likes count and check if current user liked
+            () async {
+              try {
+                final likesRes = await client
+                    .from('likes')
+                    .select('story_id, user_id')
+                    .inFilter('story_id', storyIds)
+                    .timeout(const Duration(seconds: 5));
+                for (final item in likesRes as List) {
+                  final sId = item['story_id'] as String?;
+                  final uId = item['user_id'] as String?;
+                  if (sId != null) {
+                    likesCountMap[sId] = (likesCountMap[sId] ?? 0) + 1;
+                    if (uId == user.id) {
+                      userLikedStoryIds.add(sId);
+                    }
+                  }
+                }
+              } catch (e) {
+                debugPrint('[AuthRepository] getMyStories likes notice: $e');
+              }
+            }(),
+            // 2. Fetch bookmarks for current user
+            () async {
+              try {
+                final bookmarksRes = await client
+                    .from('bookmarks')
+                    .select('story_id')
+                    .eq('user_id', user.id)
+                    .inFilter('story_id', storyIds)
+                    .timeout(const Duration(seconds: 5));
+                for (final item in bookmarksRes as List) {
+                  final sId = item['story_id'] as String?;
+                  if (sId != null) {
+                    userBookmarkedStoryIds.add(sId);
+                  }
+                }
+              } catch (e) {
+                debugPrint('[AuthRepository] getMyStories bookmarks notice: $e');
+              }
+            }(),
+          ]).timeout(const Duration(seconds: 6));
+        } catch (_) {}
+      }
+
+      return storyList.map((item) {
+        final map = item as Map<String, dynamic>;
+        String catName = 'General';
+        String catSlug = 'general';
+        if (map['categories'] != null && map['categories'] is Map) {
+          catName = map['categories']['name'] as String? ?? 'General';
+          catSlug = map['categories']['slug'] as String? ?? 'general';
+        }
+
+        final storyId = map['id'] as String;
+        final dbCover = map['cover_url'] as String?;
+        final resolvedCover = (dbCover != null && dbCover.trim().isNotEmpty)
+            ? dbCover.trim()
+            : CoverCache.get(storyId);
+
+        final likesCount = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
+        final isLiked = userLikedStoryIds.contains(storyId);
+        final isBookmarked = userBookmarkedStoryIds.contains(storyId);
+
+        return StoryModel(
+          id: storyId,
+          userId: map['user_id'] as String? ?? user.id,
+          categoryId: map['category_id'] as String,
+          categoryName: catName,
+          categorySlug: catSlug,
+          title: map['title'] as String,
+          content: map['content'] as String,
+          isAnonymous: map['is_anonymous'] as bool? ?? true,
+          authorName: (map['is_anonymous'] as bool? ?? true) ? 'Anonymous' : 'You',
+          publishedAt: map['published_at'] != null ? DateTime.parse(map['published_at'] as String) : null,
+          createdAt: DateTime.parse(map['created_at'] as String),
+          viewsCount: (map['views_count'] as num?)?.toInt() ?? 0,
+          likesCount: likesCount,
+          isLiked: isLiked,
+          isBookmarked: isBookmarked,
+          coverUrl: resolvedCover,
+        );
+      }).toList();
+    } catch (e) {
+      debugPrint('[AuthRepository.getMyStories] Query error: $e');
+      return [];
+    }
   }
 
   /// Fetches author's own soft-deleted stories within the 14-day retention window.
@@ -509,9 +516,19 @@ class AuthRepository {
           .eq('user_id', user.id)
           .not('deleted_at', 'is', null)
           .eq('deleted_by_curator', false)
-          .order('deleted_at', ascending: false);
+          .order('deleted_at', ascending: false)
+          .timeout(const Duration(seconds: 8));
       storyList = response as List;
     } catch (primaryErr) {
+      final errStr = primaryErr.toString().toLowerCase();
+      // On network failure or timeout, avoid slow cascading secondary queries!
+      if (errStr.contains('socketexception') ||
+          errStr.contains('host lookup') ||
+          errStr.contains('timeoutexception') ||
+          errStr.contains('connection refused')) {
+        debugPrint('[AuthRepository.getMyTrashStories] Network unreachable notice: $primaryErr');
+        return [];
+      }
       debugPrint('[AuthRepository.getMyTrashStories] Primary query notice (likely missing deleted_by_curator column): $primaryErr');
       try {
         // 2. Secondary query: query soft-deleted stories without deleted_by_curator condition
@@ -520,7 +537,8 @@ class AuthRepository {
             .select('*, categories:category_id(name, slug)')
             .eq('user_id', user.id)
             .not('deleted_at', 'is', null)
-            .order('deleted_at', ascending: false);
+            .order('deleted_at', ascending: false)
+            .timeout(const Duration(seconds: 6));
         storyList = response as List;
       } catch (secondaryErr) {
         debugPrint('[AuthRepository.getMyTrashStories] Secondary query notice: $secondaryErr');
@@ -530,7 +548,8 @@ class AuthRepository {
               .from('stories')
               .select('*, categories:category_id(name, slug)')
               .eq('user_id', user.id)
-              .order('created_at', ascending: false);
+              .order('created_at', ascending: false)
+              .timeout(const Duration(seconds: 6));
 
           final list = (response as List).where((item) {
             final m = item as Map<String, dynamic>;

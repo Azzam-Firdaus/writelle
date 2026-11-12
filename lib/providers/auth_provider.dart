@@ -32,21 +32,21 @@ final currentUserIdProvider = Provider<String?>((ref) {
 });
 
 final currentUserProfileProvider = FutureProvider<UserProfileModel?>((ref) async {
-  // Re-run whenever auth user changes
-  ref.watch(authStateProvider.select((s) => s.value?.session?.user.id));
+  // Re-run whenever auth user ID changes
+  ref.watch(currentUserIdProvider);
   final authRepo = ref.read(authRepositoryProvider);
   return await authRepo.getCurrentProfile();
 });
 
 final myPublishedStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
-  ref.watch(authStateProvider.select((s) => s.value?.session?.user.id));
+  ref.watch(currentUserIdProvider);
   final authRepo = ref.read(authRepositoryProvider);
   if (!authRepo.isAuthenticated) return [];
   return authRepo.getMyStories(draftsOnly: false);
 });
 
 final myDraftStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
-  ref.watch(authStateProvider.select((s) => s.value?.session?.user.id));
+  ref.watch(currentUserIdProvider);
   final authRepo = ref.read(authRepositoryProvider);
   if (!authRepo.isAuthenticated) return [];
   return authRepo.getMyStories(draftsOnly: true);
@@ -55,7 +55,7 @@ final myDraftStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
 /// Fetches user's own soft-deleted stories in the 14-day retention window.
 /// Stories deleted by a curator/admin are strictly excluded.
 final myTrashStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
-  ref.watch(authStateProvider.select((s) => s.value?.session?.user.id));
+  ref.watch(currentUserIdProvider);
   final authRepo = ref.read(authRepositoryProvider);
   if (!authRepo.isAuthenticated) return [];
   return authRepo.getMyTrashStories();

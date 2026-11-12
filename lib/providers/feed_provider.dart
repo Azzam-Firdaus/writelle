@@ -31,7 +31,7 @@ final selectedCategoryProvider =
 
 /// Fetches published stories for the active category filter, filtering out blocked authors.
 final feedStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
-  ref.watch(authStateProvider.select((s) => s.value?.session?.user.id));
+  ref.watch(currentUserIdProvider);
   final repo = ref.watch(storyRepositoryProvider);
   final categorySlug = ref.watch(selectedCategoryProvider);
   final blockedAuthorsAsync = ref.watch(blockedAuthorsProvider);
@@ -45,8 +45,8 @@ final feedStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
 
 /// Fetches user's bookmarked stories.
 final bookmarkedStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
-  // Re-run whenever auth user changes
-  ref.watch(authStateProvider.select((s) => s.value?.session?.user.id));
+  // Re-run whenever auth user ID changes
+  ref.watch(currentUserIdProvider);
   final isAuth = ref.watch(isAuthenticatedProvider);
   if (!isAuth) return [];
 

@@ -28,14 +28,20 @@ class StoryRepository {
     final client = _supabase;
     if (client == null) return [];
 
-    final response = await client
-        .from('categories')
-        .select()
-        .order('name', ascending: true);
+    try {
+      final response = await client
+          .from('categories')
+          .select()
+          .order('name', ascending: true)
+          .timeout(const Duration(seconds: 7));
 
-    return (response as List)
-        .map((item) => CategoryModel.fromMap(item as Map<String, dynamic>))
-        .toList();
+      return (response as List)
+          .map((item) => CategoryModel.fromMap(item as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('[StoryRepository.getCategories] Notice: $e');
+      return [];
+    }
   }
 
   /// Creates a new category and returns the model.
@@ -126,10 +132,18 @@ class StoryRepository {
     try {
       final response = await query
           .order('published_at', ascending: false)
-          .range(from, to);
+          .range(from, to)
+          .timeout(const Duration(seconds: 8));
       responseList = response as List;
     } catch (e) {
-      debugPrint('[StoryRepository] public_stories_view query notice: $e. Falling back to direct stories table query.');
+      final errStr = e.toString().toLowerCase();
+      debugPrint('[StoryRepository] public_stories_view query notice: $e');
+      if (errStr.contains('socketexception') ||
+          errStr.contains('host lookup') ||
+          errStr.contains('timeoutexception') ||
+          errStr.contains('connection refused')) {
+        return [];
+      }
       try {
         var directQuery = client
             .from('stories')
@@ -143,7 +157,8 @@ class StoryRepository {
 
         final directRes = await directQuery
             .order('published_at', ascending: false)
-            .range(from, to);
+            .range(from, to)
+            .timeout(const Duration(seconds: 8));
 
         final rawList = directRes as List;
         final nonAnonUserIds = rawList
@@ -161,7 +176,8 @@ class StoryRepository {
             final profilesRes = await client
                 .from('profiles')
                 .select('id, pen_name, avatar_url')
-                .filter('id', 'in', nonAnonUserIds);
+                .filter('id', 'in', nonAnonUserIds)
+                .timeout(const Duration(seconds: 5));
             for (final p in profilesRes as List) {
               final pid = p['id'] as String?;
               final pname = p['pen_name'] as String?;
@@ -210,7 +226,8 @@ class StoryRepository {
               final likesRes = await client
                   .from('likes')
                   .select('story_id, user_id')
-                  .inFilter('story_id', storyIds);
+                  .inFilter('story_id', storyIds)
+                  .timeout(const Duration(seconds: 5));
               for (final item in likesRes as List) {
                 final sId = item['story_id'] as String?;
                 final uId = item['user_id'] as String?;
@@ -230,7 +247,8 @@ class StoryRepository {
                     .from('bookmarks')
                     .select('story_id')
                     .eq('user_id', currentUserId)
-                    .inFilter('story_id', storyIds);
+                    .inFilter('story_id', storyIds)
+                    .timeout(const Duration(seconds: 5));
                 for (final item in bookmarksRes as List) {
                   final sId = item['story_id'] as String?;
                   if (sId != null) {
@@ -239,7 +257,7 @@ class StoryRepository {
                 }
               } catch (_) {}
             }(),
-        ]);
+        ]).timeout(const Duration(seconds: 6));
       } catch (e) {
         debugPrint('[StoryRepository] Batch metrics fetch notice: $e');
       }
@@ -668,110 +686,127 @@ class StoryRepository {
     final user = client.auth.currentUser;
     if (user == null) return [];
 
-    final bookmarks = await client
-        .from('bookmarks')
-        .select('story_id')
-        .eq('user_id', user.id)
-        .order('created_at', ascending: false);
-
-    final storyIds = (bookmarks as List).map((b) => b['story_id'] as String).toList();
-    if (storyIds.isEmpty) return [];
-
-    List<dynamic> responseList = [];
     try {
-      final response = await client
-          .from('public_stories_view')
-          .select()
-          .filter('id', 'in', storyIds);
-      responseList = response as List;
-    } catch (e) {
-      debugPrint('[StoryRepository] Bookmarks view query notice: $e. Falling back to direct stories table query.');
+      final bookmarks = await client
+          .from('bookmarks')
+          .select('story_id')
+          .eq('user_id', user.id)
+          .order('created_at', ascending: false)
+          .timeout(const Duration(seconds: 8));
+
+      final storyIds = (bookmarks as List).map((b) => b['story_id'] as String).toList();
+      if (storyIds.isEmpty) return [];
+
+      List<dynamic> responseList = [];
       try {
-        final directRes = await client
-            .from('stories')
-            .select('*, categories:category_id(name, slug)')
-            .filter('id', 'in', storyIds);
-
-        final rawList = directRes as List;
-        final nonAnonUserIds = rawList
-            .where((item) => (item['is_anonymous'] as bool? ?? true) == false)
-            .map((item) => item['user_id'] as String?)
-            .where((uid) => uid != null && uid.isNotEmpty)
-            .cast<String>()
-            .toSet()
-            .toList();
-
-        final penNames = <String, String>{};
-        final avatars = <String, String>{};
-        if (nonAnonUserIds.isNotEmpty) {
-          try {
-            final profilesRes = await client
-                .from('profiles')
-                .select('id, pen_name, avatar_url')
-                .filter('id', 'in', nonAnonUserIds);
-            for (final p in profilesRes as List) {
-              final pid = p['id'] as String?;
-              final pname = p['pen_name'] as String?;
-              final pavatar = p['avatar_url'] as String?;
-              if (pid != null) {
-                if (pname != null) penNames[pid] = pname;
-                if (pavatar != null) avatars[pid] = pavatar;
-              }
-            }
-          } catch (_) {}
+        final response = await client
+            .from('public_stories_view')
+            .select()
+            .filter('id', 'in', storyIds)
+            .timeout(const Duration(seconds: 8));
+        responseList = response as List;
+      } catch (e) {
+        final errStr = e.toString().toLowerCase();
+        debugPrint('[StoryRepository] Bookmarks view query notice: $e');
+        if (errStr.contains('socketexception') ||
+            errStr.contains('host lookup') ||
+            errStr.contains('timeoutexception') ||
+            errStr.contains('connection refused')) {
+          return [];
         }
+        try {
+          final directRes = await client
+              .from('stories')
+              .select('*, categories:category_id(name, slug)')
+              .filter('id', 'in', storyIds)
+              .timeout(const Duration(seconds: 8));
 
-        responseList = rawList.map((item) {
-          final m = Map<String, dynamic>.from(item as Map<String, dynamic>);
-          final cat = m['categories'] as Map<String, dynamic>?;
-          final isAnon = m['is_anonymous'] as bool? ?? true;
-          final uId = m['user_id'] as String?;
-          m['category_name'] = cat?['name'] ?? 'Reflections';
-          m['category_slug'] = cat?['slug'] ?? 'reflections';
-          m['author_name'] = isAnon ? 'Anonymous' : (uId != null ? (penNames[uId] ?? 'Author') : 'Author');
-          m['author_avatar_url'] = isAnon ? null : (uId != null ? avatars[uId] : null);
-          return m;
-        }).toList();
-      } catch (_) {
-        return [];
-      }
-    }
+          final rawList = directRes as List;
+          final nonAnonUserIds = rawList
+              .where((item) => (item['is_anonymous'] as bool? ?? true) == false)
+              .map((item) => item['user_id'] as String?)
+              .where((uid) => uid != null && uid.isNotEmpty)
+              .cast<String>()
+              .toSet()
+              .toList();
 
-    final Map<String, int> likesCountMap = {};
-    final Set<String> likedStoryIds = {};
-
-    if (storyIds.isNotEmpty) {
-      try {
-        await Future.wait([
-          () async {
+          final penNames = <String, String>{};
+          final avatars = <String, String>{};
+          if (nonAnonUserIds.isNotEmpty) {
             try {
-              final likesRes = await client
-                  .from('likes')
-                  .select('story_id, user_id')
-                  .inFilter('story_id', storyIds);
-              for (final item in likesRes as List) {
-                final sId = item['story_id'] as String?;
-                final uId = item['user_id'] as String?;
-                if (sId != null) {
-                  likesCountMap[sId] = (likesCountMap[sId] ?? 0) + 1;
-                  if (uId == user.id) {
-                    likedStoryIds.add(sId);
-                  }
+              final profilesRes = await client
+                  .from('profiles')
+                  .select('id, pen_name, avatar_url')
+                  .filter('id', 'in', nonAnonUserIds)
+                  .timeout(const Duration(seconds: 5));
+              for (final p in profilesRes as List) {
+                final pid = p['id'] as String?;
+                final pname = p['pen_name'] as String?;
+                final pavatar = p['avatar_url'] as String?;
+                if (pid != null) {
+                  if (pname != null) penNames[pid] = pname;
+                  if (pavatar != null) avatars[pid] = pavatar;
                 }
               }
             } catch (_) {}
-          }(),
-        ]);
-      } catch (_) {}
-    }
+          }
 
-    return responseList.map((item) {
-      final map = Map<String, dynamic>.from(item as Map<String, dynamic>);
-      final storyId = map['id'] as String;
-      map['likes_count'] = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
-      final isLiked = likedStoryIds.contains(storyId);
-      return StoryModel.fromMap(map, isLiked: isLiked, isBookmarked: true);
-    }).toList();
+          responseList = rawList.map((item) {
+            final m = Map<String, dynamic>.from(item as Map<String, dynamic>);
+            final cat = m['categories'] as Map<String, dynamic>?;
+            final isAnon = m['is_anonymous'] as bool? ?? true;
+            final uId = m['user_id'] as String?;
+            m['category_name'] = cat?['name'] ?? 'Reflections';
+            m['category_slug'] = cat?['slug'] ?? 'reflections';
+            m['author_name'] = isAnon ? 'Anonymous' : (uId != null ? (penNames[uId] ?? 'Author') : 'Author');
+            m['author_avatar_url'] = isAnon ? null : (uId != null ? avatars[uId] : null);
+            return m;
+          }).toList();
+        } catch (_) {
+          return [];
+        }
+      }
+
+      final Map<String, int> likesCountMap = {};
+      final Set<String> likedStoryIds = {};
+
+      if (storyIds.isNotEmpty) {
+        try {
+          await Future.wait([
+            () async {
+              try {
+                final likesRes = await client
+                    .from('likes')
+                    .select('story_id, user_id')
+                    .inFilter('story_id', storyIds)
+                    .timeout(const Duration(seconds: 5));
+                for (final item in likesRes as List) {
+                  final sId = item['story_id'] as String?;
+                  final uId = item['user_id'] as String?;
+                  if (sId != null) {
+                    likesCountMap[sId] = (likesCountMap[sId] ?? 0) + 1;
+                    if (uId == user.id) {
+                      likedStoryIds.add(sId);
+                    }
+                  }
+                }
+              } catch (_) {}
+            }(),
+          ]).timeout(const Duration(seconds: 6));
+        } catch (_) {}
+      }
+
+      return responseList.map((item) {
+        final map = Map<String, dynamic>.from(item as Map<String, dynamic>);
+        final storyId = map['id'] as String;
+        map['likes_count'] = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
+        final isLiked = likedStoryIds.contains(storyId);
+        return StoryModel.fromMap(map, isLiked: isLiked, isBookmarked: true);
+      }).toList();
+    } catch (e) {
+      debugPrint('[StoryRepository.getBookmarkedStories] error: $e');
+      return [];
+    }
   }
 
   /// Submits a report for a story.
