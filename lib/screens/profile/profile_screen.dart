@@ -157,11 +157,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                 ),
                 ListTile(
                   leading: const Icon(Icons.lock_outline, color: AppColors.mutedCocoa),
-                  title: const Text('Change Sanctuary Key'),
+                  title: const Text('Change Password'),
                   subtitle: const Text('Update account password securely', style: TextStyle(fontSize: 12)),
                   onTap: () {
                     Navigator.of(bottomCtx).pop();
-                    _openEditProfile(profile);
+                    EditProfileScreen.showChangePasswordModal(context, ref);
                   },
                 ),
                 if (profile?.isAdmin == true)

@@ -17,6 +17,157 @@ class EditProfileScreen extends ConsumerStatefulWidget {
     required this.initialProfile,
   });
 
+  /// Opens the Change Password bottom sheet directly from anywhere in the app.
+  static void showChangePasswordModal(BuildContext context, WidgetRef ref) {
+    final newPassCtrl = TextEditingController();
+    final confirmPassCtrl = TextEditingController();
+    bool obscureNew = true;
+    bool obscureConfirm = true;
+    bool isUpdating = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surfaceLight,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (bottomCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                24,
+                16,
+                24,
+                MediaQuery.of(bottomCtx).viewInsets.bottom + 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        height: 4,
+                        width: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.borderLight,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Change Password',
+                      style: AppTypography.storyHeading.copyWith(fontSize: 20, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Set a new, secure password for entering your account.',
+                      style: AppTypography.uiBody.copyWith(color: AppColors.textSecondary, fontSize: 13),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // New Password field
+                    TextField(
+                      controller: newPassCtrl,
+                      obscureText: obscureNew,
+                      decoration: InputDecoration(
+                        labelText: 'New Password',
+                        hintText: 'At least 8 characters',
+                        prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                        suffixIcon: IconButton(
+                          icon: Icon(obscureNew ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                          onPressed: () => setModalState(() => obscureNew = !obscureNew),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Confirm Password field
+                    TextField(
+                      controller: confirmPassCtrl,
+                      obscureText: obscureConfirm,
+                      decoration: InputDecoration(
+                        labelText: 'Confirm New Password',
+                        hintText: 'Repeat new password',
+                        prefixIcon: const Icon(Icons.lock_reset, size: 20),
+                        suffixIcon: IconButton(
+                          icon: Icon(obscureConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                          onPressed: () => setModalState(() => obscureConfirm = !obscureConfirm),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.accentPrimary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: isUpdating
+                          ? null
+                          : () async {
+                              final newPass = newPassCtrl.text.trim();
+                              final confirmPass = confirmPassCtrl.text.trim();
+
+                              if (newPass.length < 8) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Password must be at least 8 characters long.')),
+                                );
+                                return;
+                              }
+                              if (newPass != confirmPass) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Passwords do not match.')),
+                                );
+                                return;
+                              }
+
+                              setModalState(() => isUpdating = true);
+                              try {
+                                final authRepo = ref.read(authRepositoryProvider);
+                                await authRepo.updatePassword(newPassword: newPass);
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Password updated successfully!')),
+                                  );
+                                }
+                              } catch (e) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Could not update password: $e')),
+                                  );
+                                }
+                              } finally {
+                                setModalState(() => isUpdating = false);
+                              }
+                            },
+                      child: isUpdating
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            )
+                          : const Text('Update Password', style: TextStyle(fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    ).whenComplete(() {
+      newPassCtrl.dispose();
+      confirmPassCtrl.dispose();
+    });
+  }
+
   @override
   ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
 }
@@ -135,156 +286,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         );
       },
     );
-  }
-
-  void _showChangePasswordModal() {
-    final newPassCtrl = TextEditingController();
-    final confirmPassCtrl = TextEditingController();
-    bool obscureNew = true;
-    bool obscureConfirm = true;
-    bool isUpdating = false;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surfaceLight,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (bottomCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                16,
-                24,
-                MediaQuery.of(bottomCtx).viewInsets.bottom + 24,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        height: 4,
-                        width: 36,
-                        decoration: BoxDecoration(
-                          color: AppColors.borderLight,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Renew Sanctuary Key',
-                      style: AppTypography.storyHeading.copyWith(fontSize: 20, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Set a new, secure password for entering your account.',
-                      style: AppTypography.uiBody.copyWith(color: AppColors.textSecondary, fontSize: 13),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // New Password field
-                    TextField(
-                      controller: newPassCtrl,
-                      obscureText: obscureNew,
-                      decoration: InputDecoration(
-                        labelText: 'New Password',
-                        hintText: 'At least 8 characters',
-                        prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                        suffixIcon: IconButton(
-                          icon: Icon(obscureNew ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setModalState(() => obscureNew = !obscureNew),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Confirm Password field
-                    TextField(
-                      controller: confirmPassCtrl,
-                      obscureText: obscureConfirm,
-                      decoration: InputDecoration(
-                        labelText: 'Confirm New Password',
-                        hintText: 'Repeat new password',
-                        prefixIcon: const Icon(Icons.lock_reset, size: 20),
-                        suffixIcon: IconButton(
-                          icon: Icon(obscureConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setModalState(() => obscureConfirm = !obscureConfirm),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.accentPrimary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: isUpdating
-                          ? null
-                          : () async {
-                              final newPass = newPassCtrl.text.trim();
-                              final confirmPass = confirmPassCtrl.text.trim();
-
-                              if (newPass.length < 8) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Password must be at least 8 characters long.')),
-                                );
-                                return;
-                              }
-                              if (newPass != confirmPass) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Passwords do not match.')),
-                                );
-                                return;
-                              }
-
-                              setModalState(() => isUpdating = true);
-                              try {
-                                final authRepo = ref.read(authRepositoryProvider);
-                                await authRepo.updatePassword(newPassword: newPass);
-                                if (ctx.mounted) Navigator.of(ctx).pop();
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Sanctuary key renewed successfully!')),
-                                  );
-                                }
-                              } catch (e) {
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Could not renew key: $e')),
-                                  );
-                                }
-                              } finally {
-                                setModalState(() => isUpdating = false);
-                              }
-                            },
-                      child: isUpdating
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Text('Update Password', style: TextStyle(fontWeight: FontWeight.w600)),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    ).whenComplete(() {
-      newPassCtrl.dispose();
-      confirmPassCtrl.dispose();
-    });
   }
 
   Future<void> _handleSave() async {
@@ -545,10 +546,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   // Change Password Row
                   ListTile(
                     leading: const Icon(Icons.lock_outline, color: AppColors.accentPrimary),
-                    title: const Text('Change Sanctuary Key', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    title: const Text('Change Password', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                     subtitle: const Text('Update your password securely', style: TextStyle(fontSize: 12)),
                     trailing: const Icon(Icons.chevron_right, size: 20, color: AppColors.textTertiary),
-                    onTap: _showChangePasswordModal,
+                    onTap: () => EditProfileScreen.showChangePasswordModal(context, ref),
                   ),
                 ],
               ),
