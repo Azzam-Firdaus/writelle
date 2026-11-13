@@ -250,6 +250,10 @@ CREATE POLICY "Users can update their own stories"
 ON public.stories FOR UPDATE 
 USING (auth.uid() = user_id);
 
+CREATE POLICY "Users can delete their own stories" 
+ON public.stories FOR DELETE 
+USING (auth.uid() = user_id);
+
 -- Likes Policies
 CREATE POLICY "Users can read likes" 
 ON public.likes FOR SELECT 
@@ -474,6 +478,17 @@ BEGIN
 
   DELETE FROM public.stories
   WHERE id = target_story_id;
+
+  RETURN jsonb_build_object('success', true);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Dedicated RPC: permanently purge own story from trash (Author)
+CREATE OR REPLACE FUNCTION public.hard_delete_story_user(target_story_id UUID)
+RETURNS JSONB AS $$
+BEGIN
+  DELETE FROM public.stories
+  WHERE id = target_story_id AND user_id = auth.uid();
 
   RETURN jsonb_build_object('success', true);
 END;

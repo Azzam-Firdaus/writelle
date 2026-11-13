@@ -28,20 +28,30 @@ class EditProfileScreen extends ConsumerStatefulWidget {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.surfaceLight,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (bottomCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                16,
-                24,
-                MediaQuery.of(bottomCtx).viewInsets.bottom + 24,
-              ),
+        return SafeArea(
+          top: false,
+          child: StatefulBuilder(
+            builder: (ctx, setModalState) {
+              final mediaQuery = MediaQuery.of(bottomCtx);
+              final viewInsetsBottom = mediaQuery.viewInsets.bottom;
+              final viewPaddingBottom = mediaQuery.viewPadding.bottom;
+              final bottomPadding = viewInsetsBottom > 0
+                  ? viewInsetsBottom + 16
+                  : viewPaddingBottom + 28;
+
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  16,
+                  24,
+                  bottomPadding,
+                ),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -160,8 +170,9 @@ class EditProfileScreen extends ConsumerStatefulWidget {
               ),
             );
           },
-        );
-      },
+        ),
+      );
+    },
     ).whenComplete(() {
       newPassCtrl.dispose();
       confirmPassCtrl.dispose();

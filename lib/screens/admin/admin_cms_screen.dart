@@ -1761,6 +1761,39 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
               ),
             ],
           ),
+          if (story.isDeleted) ...[
+            const SizedBox(height: 10),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.success,
+                    side: const BorderSide(color: AppColors.success),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.restore_outlined, size: 16),
+                  label: const Text('Restore', style: TextStyle(fontSize: 12)),
+                  onPressed: () => _handleRestoreStory(story.id, story.title),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.delete_forever_outlined, size: 16),
+                  label: const Text('Delete Permanent', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  onPressed: () => _handlePermanentDeleteStory(story.id, story.title),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

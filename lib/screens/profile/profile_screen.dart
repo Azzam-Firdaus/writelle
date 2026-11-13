@@ -969,6 +969,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                       tooltip: 'Restore Tale',
                       onPressed: () => _confirmRestoreStory(story),
                     ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_forever_outlined, size: 20, color: AppColors.error),
+                      tooltip: 'Delete Permanently',
+                      onPressed: () => _confirmPermanentDeleteStory(story),
+                    ),
                   ],
                 ),
                 onTap: () => _confirmRestoreStory(story),
@@ -1196,6 +1201,67 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('Could not restore tale: $e'),
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _confirmPermanentDeleteStory(StoryModel story) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface(context),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          'Delete Permanently?',
+          style: AppTypography.storyHeading.copyWith(fontSize: 18, color: AppColors.error),
+        ),
+        content: Text(
+          'Are you sure you want to permanently erase "${story.title}"? This action cannot be undone and your tale will be completely removed from the sanctuary immediately.',
+          style: AppTypography.uiBody,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete Permanently'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      try {
+        final repo = ref.read(storyRepositoryProvider);
+        await repo.permanentlyDeleteStory(story.id);
+
+        ref.invalidate(myTrashStoriesProvider);
+        ref.invalidate(myPublishedStoriesProvider);
+        ref.invalidate(myDraftStoriesProvider);
+        ref.invalidate(feedStoriesProvider);
+        ref.invalidate(bookmarkedStoriesProvider);
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Tale "${story.title}" permanently erased from sanctuary.'),
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Could not permanently delete tale: $e'),
             ),
           );
         }

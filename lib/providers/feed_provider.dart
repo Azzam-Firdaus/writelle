@@ -50,6 +50,11 @@ final bookmarkedStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
   final isAuth = ref.watch(isAuthenticatedProvider);
   if (!isAuth) return [];
 
+  final blockedAuthorsAsync = ref.watch(blockedAuthorsProvider);
+  final blockedAuthorIds = blockedAuthorsAsync.value ?? <String>{};
   final repo = ref.watch(storyRepositoryProvider);
-  return await repo.getBookmarkedStories();
+  final stories = await repo.getBookmarkedStories();
+
+  if (blockedAuthorIds.isEmpty) return stories;
+  return stories.where((story) => !blockedAuthorIds.contains(story.userId)).toList();
 });

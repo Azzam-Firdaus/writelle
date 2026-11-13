@@ -571,6 +571,57 @@ class StoryRepository {
     }
   }
 
+  /// Permanently deletes a story from the sanctuary database (hard delete).
+  /// This bypasses or terminates the 14-day retention, erasing the story immediately.
+  Future<void> permanentlyDeleteStory(String storyId, {bool? asAdmin, String? storyTitle}) async {
+    final client = _supabase;
+    if (client == null) throw Exception('Database connection not initialized.');
+
+    final user = client.auth.currentUser;
+    if (user == null) throw Exception('User must be logged in to delete tales.');
+
+    bool isAdmin = asAdmin ?? false;
+    if (asAdmin == null) {
+      try {
+        final profileRes = await client
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .maybeSingle();
+        final role = profileRes?['role'] as String?;
+        if (role == 'admin' || role == 'curator') {
+          isAdmin = true;
+        }
+      } catch (_) {}
+    }
+
+    if (isAdmin) {
+      final adminRepo = AdminRepository(supabase: client);
+      await adminRepo.permanentlyDeleteStory(storyId, storyTitle: storyTitle);
+      return;
+    }
+
+    // 1. Try dedicated RPC for user permanent deletion
+    try {
+      await client.rpc('hard_delete_story_user', params: {
+        'target_story_id': storyId,
+      });
+      return;
+    } catch (_) {}
+
+    // 2. Direct hard delete with user_id authorization
+    try {
+      await client
+          .from('stories')
+          .delete()
+          .eq('id', storyId)
+          .eq('user_id', user.id);
+    } catch (e) {
+      debugPrint('[StoryRepository.permanentlyDeleteStory] Error: $e');
+      rethrow;
+    }
+  }
+
   /// Updates an existing story (draft or published)
   Future<void> updateStory({
     required String storyId,
@@ -702,7 +753,7 @@ class StoryRepository {
         final response = await client
             .from('public_stories_view')
             .select()
-            .filter('id', 'in', storyIds)
+            .inFilter('id', storyIds)
             .timeout(const Duration(seconds: 8));
         responseList = response as List;
       } catch (e) {
@@ -718,7 +769,9 @@ class StoryRepository {
           final directRes = await client
               .from('stories')
               .select('*, categories:category_id(name, slug)')
-              .filter('id', 'in', storyIds)
+              .inFilter('id', storyIds)
+              .isFilter('deleted_at', null)
+              .eq('status', 'published')
               .timeout(const Duration(seconds: 8));
 
           final rawList = directRes as List;
@@ -796,13 +849,37 @@ class StoryRepository {
         } catch (_) {}
       }
 
-      return responseList.map((item) {
-        final map = Map<String, dynamic>.from(item as Map<String, dynamic>);
-        final storyId = map['id'] as String;
-        map['likes_count'] = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
-        final isLiked = likedStoryIds.contains(storyId);
-        return StoryModel.fromMap(map, isLiked: isLiked, isBookmarked: true);
-      }).toList();
+      // Automatically clean up stale bookmarks for stories that have been soft-deleted or purged
+      final returnedStoryIds = responseList.map((item) => (item as Map)['id'] as String?).whereType<String>().toSet();
+      final staleStoryIds = storyIds.where((id) => !returnedStoryIds.contains(id)).toList();
+      if (staleStoryIds.isNotEmpty) {
+        client
+            .from('bookmarks')
+            .delete()
+            .eq('user_id', user.id)
+            .inFilter('story_id', staleStoryIds)
+            .then((_) {})
+            .catchError((_) {});
+      }
+
+      return responseList
+          .where((item) {
+            final m = item as Map<String, dynamic>;
+            final status = m['status'] as String?;
+            final deletedAt = m['deleted_at'];
+            if (deletedAt != null) return false;
+            if (status != null && status != 'published') return false;
+            return true;
+          })
+          .map((item) {
+            final map = Map<String, dynamic>.from(item as Map<String, dynamic>);
+            final storyId = map['id'] as String;
+            map['likes_count'] = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
+            final isLiked = likedStoryIds.contains(storyId);
+            return StoryModel.fromMap(map, isLiked: isLiked, isBookmarked: true);
+          })
+          .where((story) => !story.isDeleted)
+          .toList();
     } catch (e) {
       debugPrint('[StoryRepository.getBookmarkedStories] error: $e');
       return [];
