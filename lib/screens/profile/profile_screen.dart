@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -34,36 +35,70 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   RealtimeChannel? _realtimeChannel;
+  Timer? _heartbeatTimer;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging && mounted) {
+        if (_tabController.index == 0) {
+          ref.invalidate(myPublishedStoriesProvider);
+        } else if (_tabController.index == 1) {
+          ref.invalidate(myDraftStoriesProvider);
+        } else if (_tabController.index == 2) {
+          ref.invalidate(myTrashStoriesProvider);
+        }
+      }
+    });
     _setupRealtimeSubscriptions();
+    _startHeartbeat();
+  }
+
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    // 3-second heartbeat ensures real-time parity even across firewalls or unstable WebSockets
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted) {
+        if (_tabController.index == 0) {
+          ref.invalidate(myPublishedStoriesProvider);
+        } else if (_tabController.index == 1) {
+          ref.invalidate(myDraftStoriesProvider);
+        } else if (_tabController.index == 2) {
+          ref.invalidate(myTrashStoriesProvider);
+        }
+      }
+    });
   }
 
   void _setupRealtimeSubscriptions() {
+    if (_realtimeChannel != null) {
+      try {
+        Supabase.instance.client.removeChannel(_realtimeChannel!);
+      } catch (_) {}
+    }
+
     try {
       final client = Supabase.instance.client;
       final currentUserId = client.auth.currentUser?.id;
       if (currentUserId == null) return;
 
+      final channelName = 'profile_sync_${currentUserId}_${DateTime.now().millisecondsSinceEpoch}';
+
       _realtimeChannel = client
-          .channel('public:profile_realtime_$currentUserId')
+          .channel(channelName)
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'stories',
-            filter: PostgresChangeFilter(
-              type: PostgresChangeFilterType.eq,
-              column: 'user_id',
-              value: currentUserId,
-            ),
-            callback: (_) {
+            callback: (payload) {
+              debugPrint('[ProfileScreen] Real-time story change received: ${payload.eventType}');
               if (mounted) {
                 ref.invalidate(myPublishedStoriesProvider);
                 ref.invalidate(myDraftStoriesProvider);
                 ref.invalidate(myTrashStoriesProvider);
+                ref.invalidate(feedStoriesProvider);
               }
             },
           )
@@ -103,13 +138,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
               }
             },
           )
-          .subscribe();
+          .subscribe((status, [error]) {
+            debugPrint('[ProfileScreen] Real-time channel status: $status, error: $error');
+          });
     } catch (_) {}
   }
 
   @override
   void dispose() {
-    _realtimeChannel?.unsubscribe();
+    _heartbeatTimer?.cancel();
+    if (_realtimeChannel != null) {
+      try {
+        Supabase.instance.client.removeChannel(_realtimeChannel!);
+      } catch (_) {}
+    }
     _tabController.dispose();
     super.dispose();
   }
@@ -375,6 +417,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
   @override
   Widget build(BuildContext context) {
     ref.watch(authStateProvider);
+    ref.listen<String?>(currentUserIdProvider, (previous, next) {
+      if (next != null && next != previous) {
+        _setupRealtimeSubscriptions();
+      }
+    });
     final isAuth = ref.watch(isAuthenticatedProvider);
     final authRepo = ref.watch(authRepositoryProvider);
 

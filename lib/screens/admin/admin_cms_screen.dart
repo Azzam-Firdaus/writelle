@@ -67,7 +67,17 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
       if (_tabController.indexIsChanging) {
         setState(() {});
       } else {
-        if (_tabController.index == 5) {
+        if (_tabController.index == 0) {
+          _loadStats(silent: true);
+        } else if (_tabController.index == 1) {
+          _loadReports(silent: true);
+        } else if (_tabController.index == 2) {
+          _loadStories(silent: true);
+        } else if (_tabController.index == 3) {
+          _loadCategories(silent: true);
+        } else if (_tabController.index == 4) {
+          _loadAuthors(silent: true);
+        } else if (_tabController.index == 5) {
           _loadAuditLogs(silent: true);
         }
       }
@@ -91,6 +101,12 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
   }
 
   void _setupRealtimeSubscriptions() {
+    if (_realtimeChannel != null) {
+      try {
+        Supabase.instance.client.removeChannel(_realtimeChannel!);
+      } catch (_) {}
+    }
+
     try {
       final client = Supabase.instance.client;
       final channelName = 'admin_cms_realtime_${DateTime.now().millisecondsSinceEpoch}';
@@ -115,8 +131,8 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
             table: 'stories',
             callback: (payload) {
               debugPrint('[AdminCMS] Real-time story change received: ${payload.eventType}');
-              _loadReports(silent: true);
               _loadStories(silent: true);
+              _loadReports(silent: true);
               _loadStats(silent: true);
               _loadAuditLogs(silent: true);
             },
@@ -133,15 +149,26 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
           )
           .subscribe((status, [error]) {
             debugPrint('[AdminCMS] Real-time channel status: $status, error: $error');
+            if (status == RealtimeSubscribeStatus.timedOut ||
+                status == RealtimeSubscribeStatus.channelError) {
+              Future.delayed(const Duration(seconds: 3), () {
+                if (mounted) _setupRealtimeSubscriptions();
+              });
+            }
           });
 
-      // 2. Periodic Heartbeat Fallback (Every 15 seconds, silent sync)
-      _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      // 2. Periodic Heartbeat Fallback (Every 3 seconds for fast, seamless sync)
+      _heartbeatTimer?.cancel();
+      _heartbeatTimer = Timer.periodic(const Duration(seconds: 3), (_) {
         if (mounted) {
-          _loadReports(silent: true);
           _loadStats(silent: true);
-          _loadStories(silent: true);
-          _loadAuditLogs(silent: true);
+          if (_tabController.index == 1) {
+            _loadReports(silent: true);
+          } else if (_tabController.index == 2) {
+            _loadStories(silent: true);
+          } else if (_tabController.index == 5) {
+            _loadAuditLogs(silent: true);
+          }
         }
       });
     } catch (e) {

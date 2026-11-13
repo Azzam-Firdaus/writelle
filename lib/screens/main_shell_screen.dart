@@ -216,6 +216,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
                 if (navIndex == 2) {
                   _onWritePressed();
                 } else if (navIndex == 0) {
+                  ref.invalidate(feedStoriesProvider);
                   setState(() => _currentScreenIndex = 0);
                 } else if (navIndex == 1) {
                   setState(() => _currentScreenIndex = 1);
@@ -228,14 +229,20 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
                       message: 'Please sign in or create an account to access and preserve your keepsake tales.',
                       onSuccess: () {
                         if (mounted) {
+                          ref.invalidate(bookmarkedStoriesProvider);
                           setState(() => _currentScreenIndex = 2);
                         }
                       },
                     );
                     return;
                   }
+                  ref.invalidate(bookmarkedStoriesProvider);
                   setState(() => _currentScreenIndex = 2);
                 } else if (navIndex == 4) {
+                  ref.invalidate(myPublishedStoriesProvider);
+                  ref.invalidate(myDraftStoriesProvider);
+                  ref.invalidate(myTrashStoriesProvider);
+                  ref.invalidate(currentUserProfileProvider);
                   setState(() => _currentScreenIndex = 3);
                 }
               },
