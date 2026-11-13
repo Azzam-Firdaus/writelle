@@ -114,7 +114,7 @@ class AuthRepository {
       return await client.auth.signInWithOAuth(
         OAuthProvider.google,
         redirectTo: kIsWeb ? null : 'io.supabase.writelle://login-callback',
-        authScreenLaunchMode: LaunchMode.externalApplication,
+        authScreenLaunchMode: LaunchMode.inAppBrowserView,
       );
     } on AuthException catch (e) {
       if (e.message.toLowerCase().contains('not enabled') ||
