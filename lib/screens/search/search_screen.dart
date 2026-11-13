@@ -80,10 +80,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           backgroundColor: Colors.transparent,
           elevation: 0,
           scrolledUnderElevation: 0,
-          leading: IconButton(
-            icon: Icon(Icons.arrow_back_ios_new, size: 18, color: AppColors.textPrimaryColor(context)),
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
+          leading: Navigator.canPop(context)
+              ? IconButton(
+                  icon: Icon(Icons.arrow_back_ios_new, size: 18, color: AppColors.textPrimaryColor(context)),
+                  onPressed: () => Navigator.of(context).pop(),
+                )
+              : null,
           title: Text(
             'Explore',
             style: AppTypography.pageHeader.copyWith(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/theme/app_colors.dart';
@@ -21,6 +22,7 @@ class MainShellScreen extends ConsumerStatefulWidget {
 
 class _MainShellScreenState extends ConsumerState<MainShellScreen> {
   int _currentScreenIndex = 0;
+  DateTime? _lastBackPressTime;
   RealtimeChannel? _globalRealtimeChannel;
 
   final List<Widget> _screens = const [
@@ -139,11 +141,40 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     final navBgColor = isDark ? AppColors.espresso : AppColors.pureWhite;
     final borderColor = isDark ? AppColors.mutedCocoa.withValues(alpha: 0.3) : AppColors.warmSand.withValues(alpha: 0.6);
 
-    return Scaffold(
-      body: IndexedStack(
-        index: _currentScreenIndex,
-        children: _screens,
-      ),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+
+        // 1. If currently on a tab other than Home, return to Home tab first
+        if (_currentScreenIndex != 0) {
+          setState(() => _currentScreenIndex = 0);
+          return;
+        }
+
+        // 2. If already on Home tab, require double-tap within 2s to exit cleanly
+        final now = DateTime.now();
+        if (_lastBackPressTime == null ||
+            now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+          _lastBackPressTime = now;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Press back again to exit Writelle'),
+              duration: Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
+        }
+
+        // Cleanly minimize app without tearing down route tree
+        SystemNavigator.pop();
+      },
+      child: Scaffold(
+        body: IndexedStack(
+          index: _currentScreenIndex,
+          children: _screens,
+        ),
       bottomNavigationBar: RepaintBoundary(
         child: Container(
           decoration: BoxDecoration(
@@ -256,6 +287,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }

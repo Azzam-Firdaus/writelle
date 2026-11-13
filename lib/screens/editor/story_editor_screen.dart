@@ -565,6 +565,10 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       ref.invalidate(myDraftStoriesProvider);
 
       if (mounted) {
+        setState(() {
+          _isSavingDraft = false;
+          _isPublishing = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -576,16 +580,13 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceAll('Exception: ', ''))),
-        );
-      }
-    } finally {
-      if (mounted) {
         setState(() {
           _isSavingDraft = false;
           _isPublishing = false;
         });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceAll('Exception: ', ''))),
+        );
       }
     }
   }
@@ -729,7 +730,13 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       _selectedCategoryId = categories.first.id;
     }
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _handleExitMode();
+      },
+      child: Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: AppColors.background(context),
       appBar: AppBar(
@@ -964,6 +971,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
               ),
       ),
       bottomNavigationBar: _buildBottomAccessoryBar(),
+      ),
     );
   }
 
