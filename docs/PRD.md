@@ -49,8 +49,8 @@ To become the most trusted and elegant sanctuary for human storytelling, where t
 #### Persona 1: The Vulnerable Storyteller (Alya, 21 — University Student)
 - **Background:** Balancing academic pressures and complex family dynamics.
 - **Pain Points:** Wants to vent and share personal struggles without friends or classmates discovering her identity.
-- **Goal:** Write personal reflections anonymously, receive genuine words of comfort, and feel heard.
-- **Writtle Fit:** Uses "Publish Anonymously" mode, receives warm comments without revealing her identity.
+- **Goal:** Write personal reflections anonymously, receive quiet empathy, and feel heard.
+- **Writtle Fit:** Uses "Publish Anonymously" mode, receives warm likes without revealing her identity.
 
 #### Persona 2: The Reflective Essayist (Rian, 27 — Junior Product Designer)
 - **Background:** Enjoys observing urban life, workplace culture, and human behavior.
@@ -62,7 +62,7 @@ To become the most trusted and elegant sanctuary for human storytelling, where t
 - **Background:** Commutes daily and reads during quiet evening hours.
 - **Pain Points:** Fatigued by aggressive algorithmic feeds and short-form video noise.
 - **Goal:** Read soothing, sincere human stories in a distraction-free, aesthetically pleasing reader.
-- **Writtle Fit:** Bookmarks touching stories, likes narratives that resonate, and leaves supportive comments.
+- **Writtle Fit:** Bookmarks touching stories, likes narratives that resonate, and shares inspirational quotes.
 
 ---
 
@@ -73,7 +73,7 @@ To become the most trusted and elegant sanctuary for human storytelling, where t
 | **Privacy by Design** | Complete separation of internal account credentials from public story rendering when publishing anonymously. |
 | **Dual Identity Mode** | Flexibility to publish either completely anonymously or via a curated Pen Name pseudonym per story. |
 | **Editorial Minimalism** | Warm paper palette, distraction-free typography, and generous breathing room for the eyes. |
-| **Authentic Community** | Thoughtful comments, bookmarks, and likes without toxic viral leaderboards or follower counts. |
+| **Authentic Community** | Quiet appreciation through bookmarks and likes without toxic discussions or follower counts. |
 
 ---
 
@@ -109,7 +109,7 @@ To become the most trusted and elegant sanctuary for human storytelling, where t
 - **Interactions:**
   - Like / Unlike toggle with live counter.
   - Bookmark / Unbookmark with a dedicated "Saved Stories" library.
-  - Threaded or flat comment list on story detail.
+  - Editorial quote sharing with Substack-style aesthetic cards.
 - **Moderation & Safety:**
   - User report submission with specific violation categories (Spam, Harassment, Hate Speech, Inappropriate Content).
   - Soft-deletion of user's own stories.
@@ -138,7 +138,7 @@ To become the most trusted and elegant sanctuary for human storytelling, where t
 | **US-07** | Reader | Browse stories by category and view reading time | I can find narratives that fit my current mood and schedule. |
 | **US-08** | Reader | Enjoy an uninterrupted, comfortable reading view | My eyes do not get strained and I can focus entirely on the words. |
 | **US-09** | Reader | Like and bookmark stories | I can express quiet appreciation and revisit meaningful stories later. |
-| **US-10** | Reader | Leave a comment on a story | I can provide words of encouragement or share an empathetic perspective. |
+| **US-10** | Reader | Share story quote excerpts | I can share literary reflections with friends and external apps. |
 | **US-11** | Reader | Report harmful or abusive stories | I can help keep Writtle a safe and constructive space. |
 
 ---
@@ -172,13 +172,12 @@ To become the most trusted and elegant sanctuary for human storytelling, where t
 - `FR-018`: System shall allow authenticated users to like and unlike published stories.
 - `FR-019`: System shall allow authenticated users to bookmark and unbookmark stories.
 - `FR-020`: System shall display a personal "Bookmarks" screen listing all stories saved by the user.
-- `FR-021`: System shall allow authenticated users to submit comments on published stories.
-- `FR-022`: System shall allow comment authors to delete their own comments.
+- `FR-021`: System shall allow readers to share highlighted quotes with Substack-style aesthetic cards.
 
 ### Safety & Moderation
-- `FR-023`: System shall allow users to submit reports against stories with a designated reason and optional notes.
-- `FR-024`: System shall prevent duplicate reports from the same user for the same story.
-- `FR-025`: System shall support administrator moderation flag to hide stories from the public feed immediately upon violation.
+- `FR-022`: System shall allow users to submit reports against stories with a designated reason and optional notes.
+- `FR-023`: System shall prevent duplicate reports from the same user for the same story.
+- `FR-024`: System shall support administrator moderation flag to hide stories from the public feed immediately upon violation.
 
 ---
 
@@ -188,7 +187,7 @@ To become the most trusted and elegant sanctuary for human storytelling, where t
 - `NFR-001`: **Data Anonymization:** API endpoints and Supabase queries for public stories must never expose `user_id`, email, or profile timestamps for anonymous stories.
 - `NFR-002`: **Row Level Security:** Database must enforce authorization at PostgreSQL level via Supabase RLS. Client-side checks alone are never considered sufficient.
 - `NFR-003`: **Secret Safety:** Flutter client code must never include Supabase `service_role` key, database passwords, or privileged administrative credentials.
-- `NFR-004`: **Input Sanitization:** All user inputs (story title, story body, comments, bio) must be trimmed and validated against XSS/injection payloads.
+- `NFR-004`: **Input Sanitization:** All user inputs (story title, story body, bio) must be trimmed and validated against XSS/injection payloads.
 
 ### Performance & Scalability
 - `NFR-005`: **Feed Latency:** Public story feed list retrieval shall complete in under 1.5 seconds on a standard 4G connection.

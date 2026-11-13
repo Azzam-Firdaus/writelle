@@ -20,7 +20,6 @@ void main() {
         'created_at': '2026-10-23T06:00:00Z',
         'views_count': 15,
         'likes_count': 5,
-        'comments_count': 2,
       };
 
       final story = StoryModel.fromMap(map);
@@ -45,7 +44,6 @@ void main() {
         'created_at': '2026-10-23T06:30:00Z',
         'views_count': 40,
         'likes_count': 12,
-        'comments_count': 4,
       };
 
       final story = StoryModel.fromMap(map);

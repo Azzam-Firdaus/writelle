@@ -102,22 +102,7 @@ CREATE TABLE IF NOT EXISTS public.stories (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 4. COMMENTS TABLE
-CREATE TABLE IF NOT EXISTS public.comments (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  story_id UUID NOT NULL REFERENCES public.stories(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  parent_comment_id UUID REFERENCES public.comments(id) ON DELETE CASCADE,
-  content VARCHAR(1000) NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
--- Ensure parent_comment_id exists if comments table was created earlier without it
-ALTER TABLE public.comments 
-ADD COLUMN IF NOT EXISTS parent_comment_id UUID REFERENCES public.comments(id) ON DELETE CASCADE;
-
--- 5. LIKES TABLE
+-- 4. LIKES TABLE
 CREATE TABLE IF NOT EXISTS public.likes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   story_id UUID NOT NULL REFERENCES public.stories(id) ON DELETE CASCADE,
@@ -126,7 +111,7 @@ CREATE TABLE IF NOT EXISTS public.likes (
   CONSTRAINT unique_story_like UNIQUE (story_id, user_id)
 );
 
--- 6. BOOKMARKS TABLE
+-- 5. BOOKMARKS TABLE
 CREATE TABLE IF NOT EXISTS public.bookmarks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   story_id UUID NOT NULL REFERENCES public.stories(id) ON DELETE CASCADE,
@@ -135,7 +120,7 @@ CREATE TABLE IF NOT EXISTS public.bookmarks (
   CONSTRAINT unique_story_bookmark UNIQUE (story_id, user_id)
 );
 
--- 6.5 FOLLOWS TABLE (Readers & Following Connections)
+-- 6. FOLLOWS TABLE (Readers & Following Connections)
 CREATE TABLE IF NOT EXISTS public.follows (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   follower_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -179,8 +164,7 @@ SELECT
     COALESCE(s.published_at, s.created_at) AS published_at,
     s.created_at,
     s.views_count,
-    COALESCE((SELECT COUNT(*) FROM public.likes l WHERE l.story_id = s.id), 0)::INT AS likes_count,
-    COALESCE((SELECT COUNT(*) FROM public.comments cm WHERE cm.story_id = s.id), 0)::INT AS comments_count
+    COALESCE((SELECT COUNT(*) FROM public.likes l WHERE l.story_id = s.id), 0)::INT AS likes_count
 FROM public.stories s
 LEFT JOIN public.categories c ON s.category_id = c.id
 LEFT JOIN public.profiles p ON s.user_id = p.id
@@ -215,15 +199,6 @@ ON public.likes (user_id);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_user_id_created 
 ON public.bookmarks (user_id, created_at DESC);
 
--- Story reader comments retrieval and count acceleration
-CREATE INDEX IF NOT EXISTS idx_comments_story_id 
-ON public.comments (story_id, created_at ASC);
-
--- Nested comment reply hierarchy acceleration
-CREATE INDEX IF NOT EXISTS idx_comments_parent_id 
-ON public.comments (parent_comment_id) 
-WHERE parent_comment_id IS NOT NULL;
-
 -- Admin CMS pending reports queue acceleration
 CREATE INDEX IF NOT EXISTS idx_reports_status_created 
 ON public.reports (status, created_at DESC);
@@ -239,7 +214,6 @@ ON public.curator_audit_logs (created_at DESC);
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stories ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.comments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.likes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bookmarks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
@@ -275,33 +249,6 @@ WITH CHECK (auth.uid() = user_id);
 CREATE POLICY "Users can update their own stories" 
 ON public.stories FOR UPDATE 
 USING (auth.uid() = user_id);
-
--- Comments Policies
-CREATE POLICY "Comments on published stories are readable by everyone" 
-ON public.comments FOR SELECT 
-USING (
-  EXISTS (
-    SELECT 1 FROM public.stories 
-    WHERE stories.id = comments.story_id 
-    AND stories.status = 'published' 
-    AND stories.deleted_at IS NULL
-  )
-);
-
-CREATE POLICY "Authenticated users can create comments" 
-ON public.comments FOR INSERT 
-WITH CHECK (auth.uid() = user_id);
-
-CREATE POLICY "Users can delete their own comments or comments on their stories" 
-ON public.comments FOR DELETE 
-USING (
-  auth.uid() = user_id 
-  OR EXISTS (
-    SELECT 1 FROM public.stories 
-    WHERE stories.id = comments.story_id 
-    AND stories.user_id = auth.uid()
-  )
-);
 
 -- Likes Policies
 CREATE POLICY "Users can read likes" 
@@ -674,7 +621,6 @@ USING (bucket_id = 'story_covers' AND auth.uid() = owner);
 ALTER TABLE public.reports REPLICA IDENTITY FULL;
 ALTER TABLE public.stories REPLICA IDENTITY FULL;
 ALTER TABLE public.likes REPLICA IDENTITY FULL;
-ALTER TABLE public.comments REPLICA IDENTITY FULL;
 ALTER TABLE public.curator_audit_logs REPLICA IDENTITY FULL;
 ALTER TABLE public.follows REPLICA IDENTITY FULL;
 
@@ -699,13 +645,6 @@ BEGIN
     WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'likes'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.likes;
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables 
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'comments'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.comments;
   END IF;
 
   IF NOT EXISTS (

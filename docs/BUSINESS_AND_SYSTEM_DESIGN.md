@@ -89,12 +89,6 @@ stateDiagram-v2
 - Bookmarks are strictly private to the user who created them.
 - Users can view all their bookmarked stories in a dedicated "Bookmarks" library screen.
 
-### `BR-010`: Comments & Discussion
-- Authenticated users may post comments on any published story.
-- Comments require content between 2 and 1,000 characters.
-- Comment authors can delete their own comments.
-- Story authors can delete any comment on their own story to preserve a constructive and respectful atmosphere.
-
 ---
 
 ## 4. Moderation & Abuse Prevention
@@ -120,7 +114,6 @@ stateDiagram-v2
 | **Edit Story** | Authenticated author | `BR-006` | Story content updated, `updated_at=NOW()`. |
 | **Delete Story** | Authenticated author | `BR-004`, `BR-006` | Story soft-deleted (`deleted_at=NOW()`, `status='archived'`). |
 | **Like Story** | Authenticated user | `BR-008` | Like row added/removed; counter updated. |
-| **Add Comment** | Authenticated user, valid text | `BR-010` | Comment row added to `comments` table. |
 | **Report Story** | Authenticated user, story exists | `BR-011` | Report row created in `reports`. |
 
 ---
@@ -170,7 +163,7 @@ graph TD
 | **Auth** | `lib/features/auth/` | Login, sign up, session management, and auth state listener. |
 | **Profile** | `lib/features/profile/` | Viewing personal profile, editing Pen Name and bio, listing user's own stories and drafts. |
 | **Feed / Stories** | `lib/features/stories/` | Story feed, category filtering, reading view, story creation and draft editing. |
-| **Interactions** | `lib/features/interactions/` | Likes, bookmarks library, and comment discussions. |
+| **Interactions** | `lib/features/interactions/` | Silent likes, keepsakes/bookmarks library, and quote sharing. |
 | **Moderation** | `lib/features/moderation/` | User reporting dialog and submission handling. |
 
 ---
@@ -250,7 +243,6 @@ graph LR
         UC_Read["Read Public Stories"]
         UC_Filter["Filter by Category"]
         UC_Like["Like / Bookmark Story"]
-        UC_Comment["Leave Comment"]
         UC_Report["Report Inappropriate Story"]
 
         UC_Draft["Create & Save Draft"]
@@ -265,7 +257,6 @@ graph LR
     actorUser --> UC_Read
     actorUser --> UC_Filter
     actorUser --> UC_Like
-    actorUser --> UC_Comment
     actorUser --> UC_Report
 
     actorAuthor --> UC_Draft
@@ -301,7 +292,6 @@ graph TD
 
     Tab1 -->|Tap Story| Detail["Story Detail / Reader Screen"]
     Tab1 -->|Tap Floating Action Button| Editor["Story Editor Screen (Write / Edit)"]
-    Detail -->|Tap Comments| CommentsSheet["Comments Modal Sheet"]
     Detail -->|Tap Report| ReportDialog["Report Inappropriate Content Dialog"]
     Tab3 -->|Tap Edit Profile| EditProfile["Edit Pen Name & Bio"]
     Tab3 -->|Tap Draft| Editor
@@ -314,6 +304,6 @@ graph TD
 | Decision | Selected Choice | Rejected Alternative | Rationale |
 | :--- | :--- | :--- | :--- |
 | **State Management** | **Flutter Riverpod** | BLoC, Vanilla Provider | Riverpod offers compile-safe dependency injection, zero `BuildContext` leakage in business logic, and test-friendly provider overriding. |
-| **Database & Auth** | **Supabase** | Firebase, Custom NodeJS | PostgreSQL provides robust relational integrity for comments, likes, and reports. Row Level Security guarantees data isolation directly at database level. |
+| **Database & Auth** | **Supabase** | Firebase, Custom NodeJS | PostgreSQL provides robust relational integrity for stories, likes, bookmarks, and reports. Row Level Security guarantees data isolation directly at database level. |
 | **Anonymity Architecture** | **PostgreSQL Public View / Secure Projection** | Client-side data masking | Masking on client is dangerous as raw JSON can be sniffed via proxies; masking at DB level guarantees zero exposure. |
 | **Story Format** | **Structured Plain Text** | Rich HTML / Heavy Markdown | Preserves the calm, book-like editorial aesthetic and avoids layout fragmentation or script injection vulnerabilities. |

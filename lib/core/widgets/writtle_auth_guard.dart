@@ -6,7 +6,7 @@ import '../../providers/auth_provider.dart';
 import '../../screens/auth/login_screen.dart';
 
 /// Guard and presentation helper for restricting guest actions in Writelle.
-/// When guest users try to perform member interactions (like, save, comment, write),
+/// When guest users try to perform member interactions (like, save, write),
 /// this displays a refined tactile dialog inviting them to sign in or create an account.
 class WrittleAuthGuard {
   /// Checks if the current user is authenticated.

@@ -68,7 +68,7 @@
 ### Milestone 6: Database Schema, Views, & RLS Policies
 - **Objective:** Deploy the PostgreSQL schema, indexes, `public_stories_view`, and Row Level Security policies.
 - **Tasks:**
-  1. Execute SQL migration scripts for tables: `profiles`, `categories`, `stories`, `comments`, `likes`, `bookmarks`, `reports`.
+  1. Execute SQL migration scripts for tables: `profiles`, `categories`, `stories`, `likes`, `bookmarks`, `reports`.
   2. Deploy `public_stories_view` ensuring author anonymity masking.
   3. Enable RLS and apply security policies defined in `docs/DATABASE_AND_API.md`.
   4. Seed default categories (`Reflections`, `Romance`, etc.).
@@ -111,15 +111,15 @@
 - **Testing:** Draft isolation tests, publishing validation tests (`TC-005`, `TC-006`).
 - **Completion Criteria:** Authors can create drafts, publish anonymously or with pen name, and delete their stories.
 
-### Milestone 10: Social Interactions (Likes, Bookmarks, Comments)
+### Milestone 10: Quiet Social Interactions (Likes, Keepsakes, Quote Share)
 - **Objective:** Implement mindful community interactions.
 - **Tasks:**
   1. Toggle Like/Unlike with optimistic UI update.
   2. Toggle Bookmark with dedicated "Saved Stories" library.
-  3. Comments bottom sheet with submission and author deletion.
+  3. Editorial Substack-style quote card sharing.
 - **Dependencies:** Milestone 9.
 - **Affected Files:** `lib/features/interactions/`.
-- **Testing:** Like idempotency, bookmark isolation, comment deletion tests (`TC-007`, `TC-008`).
+- **Testing:** Like idempotency, bookmark isolation, and share card rendering tests (`TC-007`, `TC-008`).
 - **Completion Criteria:** Interactions persist correctly in database and update UI counters.
 
 ### Milestone 11: Content Reporting & Moderation
@@ -163,7 +163,6 @@ lib/
 │   ├── user_profile.dart
 │   ├── story.dart
 │   ├── category.dart
-│   ├── comment.dart
 │   └── report.dart
 ├── repositories/        # Data access layer interfacing with Supabase
 │   ├── auth_repository.dart
@@ -200,7 +199,7 @@ lib/
 - [ ] **SEC-03 (Draft Isolation):** Draft stories cannot be accessed or listed by any user other than the author (`auth.uid() = user_id`).
 - [ ] **SEC-04 (Secret Isolation):** Only the public `anon` key is configured in the Flutter client. The `service_role` secret is strictly prohibited from client code.
 - [ ] **SEC-05 (Input Sanitization):** Character length limits and trim validation are enforced on both client and database levels.
-- [ ] **SEC-06 (Cascade Safety):** Account deletion cleans up associated profiles, stories, comments, and interactions cleanly via `ON DELETE CASCADE`.
+- [ ] **SEC-06 (Cascade Safety):** Account deletion cleans up associated profiles, stories, likes, bookmarks, and interactions cleanly via `ON DELETE CASCADE`.
 
 ---
 

@@ -252,7 +252,7 @@ void main() {
       expect(find.byType(WrittleLikePill), findsOneWidget);
     });
 
-    testWidgets('StoryCard without cover displays author header, category pill, title, subjudul and like/comment pills', (tester) async {
+    testWidgets('StoryCard without cover displays author header, category pill, title, subjudul and like pill', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

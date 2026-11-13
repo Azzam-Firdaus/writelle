@@ -16,7 +16,7 @@ import '../../screens/profile/public_profile_screen.dart';
 /// Features:
 /// - Author header row with circular avatar, pen name, and publication meta
 /// - Two-column body with prominent editorial title & excerpt on left, compact square thumbnail on right
-/// - Clean bottom row displaying curated like count and comments count
+/// - Clean bottom row displaying curated like count and bookmark status
 class StoryCard extends StatelessWidget {
   final StoryModel story;
   final VoidCallback onTap;
@@ -264,7 +264,7 @@ class StoryCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            // 3. Bottom Row: Reading Time Badge & Like/Comment Stats
+            // 3. Bottom Row: Reading Time Badge & Like/Bookmark Stats
             Row(
               children: [
                 // Reading Time Meta

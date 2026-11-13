@@ -97,7 +97,7 @@ class TermsOfServiceScreen extends StatelessWidget {
                         'To preserve a serene and secure reading sanctuary for everyone:',
                       ),
                       _buildBullet('Report Tale (Whisper):', 'Any reader can flag violating content through the "Report Whisper" menu. Our moderation team reviews every submission promptly.'),
-                      _buildBullet('Block Author:', 'You can instantaneously block any author. Their stories and comments will be completely hidden from your feed and interactions.'),
+                      _buildBullet('Block Author:', 'You can instantaneously block any author. Their stories will be completely hidden from your feed and interactions.'),
                       _buildBullet('Curator Actions:', 'Sanctuary administrators and curators reserve the right to remove non-compliant content and suspend or terminate offending accounts immediately and without prior notice.'),
                       const SizedBox(height: 18),
 

@@ -611,7 +611,7 @@ class _StoryReaderScreenState extends ConsumerState<StoryReaderScreen> {
               ),
               const SizedBox(height: 28),
 
-              // 7. Substack-style Bottom Interaction Bar (Like, Comment, Save, Share) - Tanpa Edit
+              // 7. Substack-style Bottom Interaction Bar (Like, Save, Share) - Tanpa Edit
               Container(
                 padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
                 decoration: BoxDecoration(

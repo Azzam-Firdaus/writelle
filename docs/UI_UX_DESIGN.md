@@ -13,7 +13,7 @@
 1. **The Word Above All:** Visual elements, decorations, and animations exist only to serve and elevate the reading and writing experience. If an element does not aid comprehension or immersion, it is eliminated.
 2. **Book-Like Comfort (Quiet Sanctuary):** The interface should evoke the feeling of reading a thoughtfully typeset printed publication or literary journal. No aggressive neon accents, flashing badges, or jarring gradients.
 3. **Frictionless Anonymity:** Toggling anonymity must feel intuitive, reassuring, and completely transparent to the author at all times.
-4. **Mindful Interaction:** Engagement (likes, bookmarks, comments) is subtle and dignified, avoiding addictive gamification loops (no follower counters, viral streaks, or flashy point systems).
+4. **Mindful Interaction:** Engagement (likes, bookmarks, quote sharing) is subtle and dignified, avoiding addictive gamification loops (no follower counters, viral streaks, or flashy point systems).
 
 ---
 
@@ -49,7 +49,7 @@ Writtle uses an editorial typographic pairing:
 | **Story Heading** | Serif | 22sp / Semi-Bold (600) | 1.30 (28.6sp) | Story detail title, editor title input |
 | **Story Body Text**| Serif | 17sp / Regular (400) | 1.65 (28sp) | Main narrative body in reading mode |
 | **UI Headline** | Sans | 16sp / Medium (500) | 1.40 (22.4sp) | App bar titles, screen section headers |
-| **UI Body** | Sans | 14sp / Regular (400) | 1.45 (20.3sp) | Buttons, form inputs, comment body |
+| **UI Body** | Sans | 14sp / Regular (400) | 1.45 (20.3sp) | Buttons, form inputs, dialog text |
 | **Caption / Meta** | Sans | 12sp / Medium (500) | 1.35 (16.2sp) | Author alias, reading time, timestamps |
 
 ### 2.3. Spacing System (8-Point Grid)
@@ -90,7 +90,7 @@ All layout dimensions, margins, and padding follow an 8-point harmonic grid:
 │    ├── Category Filter Bar (Reflections, Romance, Life Lessons, etc.)
 │    └── Story Card List 
 │         └── [Tap] ➔ Story Reader (Detail Page)
-│                       ├── Comments Bottom Sheet
+│                       ├── Share Substack Quote Card Modal
 │                       └── Report Dialog
 ├── Floating Action Button (+) ➔ Story Editor (Write / Edit)
 ├── Tab 2: Bookmarks Library (Saved Stories)
@@ -125,8 +125,8 @@ All layout dimensions, margins, and padding follow an 8-point harmonic grid:
 - **Reading Body:** Generous line-height (1.65), 17sp serif font, comfortable horizontal padding (20dp). No distractions.
 - **Bottom Reader Bar (Sticky or Auto-hide on scroll):**
   - Heart icon (Like toggle) with counter.
-  - Chat bubble icon (Comments count) opening comments modal sheet.
   - Bookmark icon toggle.
+  - Substack-style Quote Share button.
 
 ### 5.4. Story Editor Screen (`StoryEditorScreen`)
 - **Top Bar:** "Close / Discard" button, "Save Draft" text button, and "Publish" primary button.
@@ -146,15 +146,14 @@ All layout dimensions, margins, and padding follow an 8-point harmonic grid:
   - *Published Stories:* Shows stories published by the user (with indication if published anonymously or with pen name).
   - *Drafts:* Private drafts with a clear "Resume Writing" prompt.
 
-### 5.7. Comments Bottom Sheet (`CommentsSheet`)
-- Slides up smoothly over the Reader.
-- List of comments showing commenter's Pen Name, timestamp, and comment text.
-- Sticky bottom input field for submitting a new comment.
+### 5.7. Editorial Quote Sharing Card (`QuoteCardShare`)
+- Renders an elegant, book-styled excerpt card with dark/cream typography and Writtle branding.
+- Directly exportable or shareable to Instagram Stories, WhatsApp, or other apps via `share_plus`.
 
 ### 5.8. Report Dialog (`ReportStoryDialog`)
 - Minimalist modal prompt: *"Help us keep Writtle safe and constructive."*
 - Selectable reason radio tiles: Spam, Harassment, Hate Speech, Inappropriate Content, Other.
-- Optional comment field.
+- Optional details field.
 - "Cancel" and "Submit Report" buttons.
 
 ---

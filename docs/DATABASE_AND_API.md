@@ -17,13 +17,11 @@
 erDiagram
     AUTH_USERS ||--|| PROFILES : "has profile (1:1)"
     AUTH_USERS ||--o{ STORIES : "writes (1:N)"
-    AUTH_USERS ||--o{ COMMENTS : "creates (1:N)"
     AUTH_USERS ||--o{ LIKES : "reacts (1:N)"
     AUTH_USERS ||--o{ BOOKMARKS : "saves (1:N)"
     AUTH_USERS ||--o{ REPORTS : "files (1:N)"
 
     CATEGORIES ||--o{ STORIES : "classifies (1:N)"
-    STORIES ||--o{ COMMENTS : "contains (1:N)"
     STORIES ||--o{ LIKES : "receives (1:N)"
     STORIES ||--o{ BOOKMARKS : "bookmarked in (1:N)"
     STORIES ||--o{ REPORTS : "targeted by (1:N)"
@@ -56,15 +54,6 @@ erDiagram
         int views_count "Default 0"
         timestamp published_at
         timestamp deleted_at "Soft delete"
-        timestamp created_at
-        timestamp updated_at
-    }
-
-    COMMENTS {
-        uuid id PK
-        uuid story_id FK "Target story"
-        uuid user_id FK "Commenter ID"
-        text content "Max 1000 chars"
         timestamp created_at
         timestamp updated_at
     }
@@ -146,18 +135,7 @@ Core content entity containing narrative drafts and published pieces.
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Creation timestamp. |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Modification timestamp. |
 
-### 2.4. Table: `comments`
-
-| Column | Type | Constraints | Description |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Comment ID. |
-| `story_id` | `UUID` | `NOT NULL REFERENCES stories(id) ON DELETE CASCADE` | Story being commented on. |
-| `user_id` | `UUID` | `NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE` | Author of the comment. |
-| `content` | `VARCHAR(1000)`| `NOT NULL` | Comment text. |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Comment submission time. |
-| `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Last edit time. |
-
-### 2.5. Table: `likes`
+### 2.4. Table: `likes`
 
 | Column | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
@@ -168,7 +146,7 @@ Core content entity containing narrative drafts and published pieces.
 
 *Unique Index:* `UNIQUE (story_id, user_id)` (prevents duplicate likes).
 
-### 2.6. Table: `bookmarks`
+### 2.5. Table: `bookmarks`
 
 | Column | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
@@ -179,7 +157,7 @@ Core content entity containing narrative drafts and published pieces.
 
 *Unique Index:* `UNIQUE (story_id, user_id)` (prevents duplicate bookmarks).
 
-### 2.7. Table: `reports`
+### 2.6. Table: `reports`
 
 | Column | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
@@ -220,17 +198,13 @@ SELECT
     s.published_at,
     s.created_at,
     s.views_count,
-    COALESCE(like_counts.count, 0) AS likes_count,
-    COALESCE(comment_counts.count, 0) AS comments_count
+    COALESCE(like_counts.count, 0) AS likes_count
 FROM stories s
 JOIN categories c ON s.category_id = c.id
 LEFT JOIN profiles p ON s.user_id = p.id
 LEFT JOIN (
     SELECT story_id, COUNT(*) AS count FROM likes GROUP BY story_id
 ) like_counts ON s.id = like_counts.story_id
-LEFT JOIN (
-    SELECT story_id, COUNT(*) AS count FROM comments GROUP BY story_id
-) comment_counts ON s.id = comment_counts.story_id
 WHERE s.status = 'published' AND s.deleted_at IS NULL;
 ```
 
@@ -255,17 +229,12 @@ All tables have RLS explicitly enabled: `ALTER TABLE <table_name> ENABLE ROW LEV
 - **Delete:**
   - Direct `DELETE` disabled; soft delete handled via update `deleted_at = NOW()`.
 
-### 4.3. `comments` Policies
-- **Read:** Comments on published, active stories are viewable by anyone.
-- **Insert:** Authenticated users can insert their own comment (`user_id = auth.uid()`).
-- **Delete:** Comment author (`user_id = auth.uid()`) OR story author (`EXISTS (SELECT 1 FROM stories WHERE stories.id = comments.story_id AND stories.user_id = auth.uid())`).
-
-### 4.4. `likes` & `bookmarks` Policies
+### 4.3. `likes` & `bookmarks` Policies
 - **Read:** Authenticated users can view their own likes and bookmarks (`user_id = auth.uid()`).
 - **Insert:** Authenticated users can like/bookmark (`user_id = auth.uid()`).
 - **Delete:** Authenticated users can remove their own like/bookmark (`user_id = auth.uid()`).
 
-### 4.5. `reports` Policies
+### 4.4. `reports` Policies
 - **Insert:** Authenticated users can submit a report (`reporter_id = auth.uid()`).
 - **Read/Update:** Restricted to administrators (`auth.jwt() ->> 'role' = 'service_role'` or designated admin table).
 
@@ -330,8 +299,7 @@ Since Writtle uses the official `supabase_flutter` SDK, operations are invoked u
       "author_avatar_url": null,
       "published_at": "2026-10-23T05:30:00Z",
       "views_count": 42,
-      "likes_count": 8,
-      "comments_count": 3
+      "likes_count": 8
     }
   ]
   ```
@@ -405,5 +373,5 @@ Application models in Flutter (`lib/models/`) will map directly to these data co
 - `UserModel` $\leftrightarrow$ `profiles` + `auth.users`
 - `StoryModel` $\leftrightarrow$ `public_stories_view` (feed) / `stories` (author management)
 - `CategoryModel` $\leftrightarrow$ `categories`
-- `CommentModel` $\leftrightarrow$ `comments` + `profiles`
 - `ReportModel` $\leftrightarrow$ `reports`
+- `FollowModel` $\leftrightarrow$ `follows`

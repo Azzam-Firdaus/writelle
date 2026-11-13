@@ -219,7 +219,7 @@ BEGIN
     RAISE EXCEPTION 'Not authenticated';
   END IF;
 
-  -- Delete from auth.users (cascades to public.profiles, stories, comments, follows, likes)
+  -- Delete from auth.users (cascades to public.profiles, stories, follows, likes, bookmarks)
   DELETE FROM auth.users WHERE id = uid;
 
   RETURN jsonb_build_object('success', true);

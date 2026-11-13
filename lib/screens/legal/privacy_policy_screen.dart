@@ -82,7 +82,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
                       ),
                       _buildBullet('Account Credentials:', 'Email address and encrypted password generated upon account registration.'),
                       _buildBullet('Pseudonymous Profile:', 'Pen name (display name), optional biography quotes, and optional avatar images uploaded by the user.'),
-                      _buildBullet('User-Generated Content (UGC):', 'Tales, reflective writings, titles, category tags, and comments you inscribe to the sanctuary.'),
+                      _buildBullet('User-Generated Content (UGC):', 'Tales, reflective writings, titles, and category tags you inscribe to the sanctuary.'),
                       _buildBullet('Sanctuary Interactions:', 'Story likes (appreciations), keepsakes (bookmarks), and reader associations (readers & following counts).'),
                       _buildBullet('Privacy Preferences:', 'Pure Anonymity publication mode to conceal author identity on select tales.'),
                       const SizedBox(height: 18),
@@ -138,7 +138,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
                       _buildParagraph(
                         'In full compliance with Google Play Store policies and international data privacy regulations (GDPR, CCPA, CalOPPA), you have the absolute right to request the permanent deletion of your account and all associated data at any time:',
                       ),
-                      _buildBullet('In-App Deletion:', 'Open Profile > Tap the gear icon in the top right > Select "Delete Sanctuary Account". Your profile, published tales, comments, and authentication records are permanently erased immediately.'),
+                      _buildBullet('In-App Deletion:', 'Open Profile > Tap the gear icon in the top right > Select "Delete Sanctuary Account". Your profile, published tales, keepsakes, and authentication records are permanently erased immediately.'),
                       _buildBullet('Web Deletion Portal:', 'If you cannot access the app, you may submit an account erasure request via our public web portal or by emailing our developer contact directly.'),
                       const SizedBox(height: 18),
 

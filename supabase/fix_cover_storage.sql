@@ -33,8 +33,7 @@ SELECT
     COALESCE(s.published_at, s.created_at) AS published_at,
     s.created_at,
     s.views_count,
-    COALESCE(like_counts.count, 0)::INTEGER AS likes_count,
-    COALESCE(comment_counts.count, 0)::INTEGER AS comments_count
+    COALESCE(like_counts.count, 0)::INTEGER AS likes_count
 FROM public.stories s
 LEFT JOIN public.categories c ON s.category_id = c.id
 LEFT JOIN public.profiles p ON s.user_id = p.id
@@ -43,11 +42,6 @@ LEFT JOIN (
     FROM public.likes 
     GROUP BY story_id
 ) like_counts ON s.id = like_counts.story_id
-LEFT JOIN (
-    SELECT story_id, COUNT(*) AS count 
-    FROM public.comments 
-    GROUP BY story_id
-) comment_counts ON s.id = comment_counts.story_id
 WHERE s.status = 'published' AND s.deleted_at IS NULL;
 
 -- LANGKAH 4: Berikan hak akses membaca view kepada anon dan authenticated

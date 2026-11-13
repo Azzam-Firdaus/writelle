@@ -51,7 +51,7 @@ void main() {
     expect(find.byType(PopupMenuButton<String>), findsOneWidget);
   });
 
-  testWidgets('StoryCard with showActions: false hides like, comment, and bookmark pills (Drafts)', (tester) async {
+  testWidgets('StoryCard with showActions: false hides like and bookmark pills (Drafts)', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
