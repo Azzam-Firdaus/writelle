@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/cache/cover_cache.dart';
+import '../core/constants/supabase_constants.dart';
 import '../models/story_model.dart';
 import '../models/user_profile_model.dart';
 
@@ -10,8 +12,13 @@ import '../models/user_profile_model.dart';
 /// Ref: docs/DATABASE_AND_API.md
 class AuthRepository {
   final SupabaseClient? _customClient;
+  final GoogleSignIn? _customGoogleSignIn;
 
-  AuthRepository({SupabaseClient? supabase}) : _customClient = supabase;
+  AuthRepository({
+    SupabaseClient? supabase,
+    GoogleSignIn? googleSignIn,
+  })  : _customClient = supabase,
+        _customGoogleSignIn = googleSignIn;
 
   SupabaseClient? get _supabase {
     if (_customClient != null) return _customClient;
@@ -103,7 +110,8 @@ class AuthRepository {
     return response;
   }
 
-  /// Sign in with Google via Supabase OAuth
+  /// Sign in natively with Google (Android bottom sheet account chooser)
+  /// and authenticate securely via Supabase signInWithIdToken.
   Future<bool> signInWithGoogle() async {
     final client = _supabase;
     if (client == null) {
@@ -111,11 +119,39 @@ class AuthRepository {
     }
 
     try {
-      return await client.auth.signInWithOAuth(
-        OAuthProvider.google,
-        redirectTo: kIsWeb ? null : 'io.supabase.writelle://login-callback',
-        authScreenLaunchMode: LaunchMode.inAppBrowserView,
+      final googleSignIn = _customGoogleSignIn ??
+          GoogleSignIn(
+            serverClientId: SupabaseConstants.googleWebClientId,
+          );
+
+      // Sign out from any cached session to ensure the user can pick their account
+      if (await googleSignIn.isSignedIn()) {
+        await googleSignIn.signOut();
+      }
+
+      final googleUser = await googleSignIn.signIn();
+      if (googleUser == null) {
+        // User closed or dismissed the Google account chooser sheet
+        return false;
+      }
+
+      final googleAuth = await googleUser.authentication;
+      final idToken = googleAuth.idToken;
+      final accessToken = googleAuth.accessToken;
+
+      if (idToken == null) {
+        throw Exception(
+          'Failed to obtain Google ID Token. Please verify Google Cloud OAuth configuration.',
+        );
+      }
+
+      final authResponse = await client.auth.signInWithIdToken(
+        provider: OAuthProvider.google,
+        idToken: idToken,
+        accessToken: accessToken,
       );
+
+      return authResponse.session != null;
     } on AuthException catch (e) {
       if (e.message.toLowerCase().contains('not enabled') ||
           e.message.toLowerCase().contains('unsupported provider')) {
