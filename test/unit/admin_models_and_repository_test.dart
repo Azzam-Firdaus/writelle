@@ -203,5 +203,67 @@ void main() {
       expect(roleLog.action, 'assign_curator');
       expect(roleLog.targetTitle, targetAuthor.penName);
     });
+
+    test('Real-time synchronization between Story actions, CMS lists, and Dashboard Stats', () async {
+      final initialStats = await repo.getStats();
+      final initialStories = await repo.getAllStoriesAdmin(statusFilter: 'all');
+      expect(initialStories.isNotEmpty, isTrue);
+      expect(initialStats.totalStories, initialStories.length);
+
+      final storyToModerate = initialStories.firstWhere((s) => s.status == 'published');
+      final publishedCountBefore = initialStats.publishedStories;
+      final moderatedCountBefore = initialStats.moderatedStories;
+
+      // 1. Moderate Story
+      await repo.moderateStory(storyToModerate.id, storyTitle: storyToModerate.title);
+      final statsAfterModeration = await repo.getStats();
+      expect(statsAfterModeration.publishedStories, publishedCountBefore - 1);
+      expect(statsAfterModeration.moderatedStories, moderatedCountBefore + 1);
+
+      final moderatedList = await repo.getAllStoriesAdmin(statusFilter: 'moderated');
+      expect(moderatedList.any((s) => s.id == storyToModerate.id), isTrue);
+
+      // 2. Soft Delete Story (14-day Trash)
+      final deletedCountBefore = statsAfterModeration.deletedStories;
+      await repo.softDeleteStory(storyToModerate.id, storyTitle: storyToModerate.title);
+
+      final statsAfterTrash = await repo.getStats();
+      expect(statsAfterTrash.deletedStories, deletedCountBefore + 1);
+      expect(statsAfterTrash.totalStories, initialStats.totalStories - 1);
+
+      final trashList = await repo.getAllStoriesAdmin(statusFilter: 'deleted');
+      expect(trashList.any((s) => s.id == storyToModerate.id), isTrue);
+
+      // 3. Restore Story
+      await repo.restoreStory(storyToModerate.id, storyTitle: storyToModerate.title);
+      final statsAfterRestore = await repo.getStats();
+      expect(statsAfterRestore.deletedStories, deletedCountBefore);
+      expect(statsAfterRestore.totalStories, initialStats.totalStories);
+
+      // 4. Permanently Delete Story
+      await repo.permanentlyDeleteStory(storyToModerate.id, storyTitle: storyToModerate.title);
+      final statsAfterPurge = await repo.getStats();
+      expect(statsAfterPurge.totalStories, initialStats.totalStories - 1);
+
+      final allStoriesAfterPurge = await repo.getAllStoriesAdmin(statusFilter: 'all');
+      expect(allStoriesAfterPurge.any((s) => s.id == storyToModerate.id), isFalse);
+    });
+
+    test('Real-time synchronization between Category actions and Dashboard Stats', () async {
+      final statsBefore = await repo.getStats();
+      final categoriesBefore = await repo.getCategories();
+      expect(statsBefore.totalCategories, categoriesBefore.length);
+
+      final created = await repo.createCategory(
+        name: 'Ephemeral Realms',
+        description: 'Transitory beauty',
+      );
+      final statsAfterCreate = await repo.getStats();
+      expect(statsAfterCreate.totalCategories, statsBefore.totalCategories + 1);
+
+      await repo.deleteCategory(created.id, categoryName: created.name);
+      final statsAfterDelete = await repo.getStats();
+      expect(statsAfterDelete.totalCategories, statsBefore.totalCategories);
+    });
   });
 }

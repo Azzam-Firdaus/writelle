@@ -147,6 +147,50 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
               _loadStats(silent: true);
             },
           )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'categories',
+            callback: (payload) {
+              debugPrint('[AdminCMS] Real-time category change received: ${payload.eventType}');
+              _loadCategories(silent: true);
+              _loadStats(silent: true);
+              _loadAuditLogs(silent: true);
+              ref.invalidate(categoriesProvider);
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'profiles',
+            callback: (payload) {
+              debugPrint('[AdminCMS] Real-time profile change received: ${payload.eventType}');
+              _loadAuthors(silent: true);
+              _loadStats(silent: true);
+              _loadAuditLogs(silent: true);
+              ref.invalidate(currentUserProfileProvider);
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'likes',
+            callback: (payload) {
+              debugPrint('[AdminCMS] Real-time likes change received: ${payload.eventType}');
+              _loadStories(silent: true);
+              _loadStats(silent: true);
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'bookmarks',
+            callback: (payload) {
+              debugPrint('[AdminCMS] Real-time bookmarks change received: ${payload.eventType}');
+              _loadStories(silent: true);
+              _loadStats(silent: true);
+            },
+          )
           .subscribe((status, [error]) {
             debugPrint('[AdminCMS] Real-time channel status: $status, error: $error');
             if (status == RealtimeSubscribeStatus.timedOut ||
@@ -157,17 +201,24 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
             }
           });
 
-      // 2. Periodic Heartbeat Fallback (Every 15 seconds for resilient background sync)
+      // 2. Periodic Heartbeat Fallback (Every 15 seconds for resilient background sync across all chambers)
       _heartbeatTimer?.cancel();
       _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         if (mounted) {
           _loadStats(silent: true);
-          if (_tabController.index == 1) {
-            _loadReports(silent: true);
-          } else if (_tabController.index == 2) {
-            _loadStories(silent: true);
-          } else if (_tabController.index == 5) {
-            _loadAuditLogs(silent: true);
+          switch (_tabController.index) {
+            case 0:
+              // Pulse chamber: stats already refreshed
+            case 1:
+              _loadReports(silent: true);
+            case 2:
+              _loadStories(silent: true);
+            case 3:
+              _loadCategories(silent: true);
+            case 4:
+              _loadAuthors(silent: true);
+            case 5:
+              _loadAuditLogs(silent: true);
           }
         }
       });
@@ -604,6 +655,7 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
       _loadAuthors();
       _loadStats();
       _loadAuditLogs();
+      ref.invalidate(currentUserProfileProvider);
     } catch (e) {
       _loadAuthors();
       messenger.showSnackBar(
@@ -687,6 +739,7 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
                 _loadCategories();
                 _loadStats();
                 _loadAuditLogs();
+                ref.invalidate(categoriesProvider);
               } catch (e) {
                 messenger.showSnackBar(
                   SnackBar(content: Text('Error: $e')),
@@ -733,6 +786,7 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
       _loadCategories();
       _loadStats();
       _loadAuditLogs();
+      ref.invalidate(categoriesProvider);
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(content: Text('Failed to delete realm: $e')),
@@ -1250,6 +1304,7 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
                         itemCount: _reports.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
+                          if (index >= _reports.length) return const SizedBox.shrink();
                           final report = _reports[index];
                           return _buildReportCard(report);
                         },
@@ -1587,6 +1642,7 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
                         itemCount: _stories.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
+                          if (index >= _stories.length) return const SizedBox.shrink();
                           final story = _stories[index];
                           return _buildStoryCatalogueCard(story);
                         },
@@ -1866,6 +1922,7 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
                     itemCount: _categories.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
+                      if (index >= _categories.length) return const SizedBox.shrink();
                       final category = _categories[index];
                       return Container(
                         padding: const EdgeInsets.all(16),
@@ -1989,6 +2046,7 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
                         itemCount: _authors.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
+                          if (index >= _authors.length) return const SizedBox.shrink();
                           final author = _authors[index];
                           return Container(
                             decoration: BoxDecoration(
@@ -2221,6 +2279,7 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
                         itemCount: _auditLogs.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
+                          if (index >= _auditLogs.length) return const SizedBox.shrink();
                           final log = _auditLogs[index];
                           return _buildAuditLogCard(log);
                         },

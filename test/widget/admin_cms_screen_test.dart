@@ -118,4 +118,95 @@ void main() {
     // Verify Refresh button is present
     expect(find.byIcon(Icons.refresh), findsOneWidget);
   });
+
+  testWidgets('Pulse dashboard metric cards navigate directly to matching chambers', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: AdminCmsScreen(),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // 1. Tap 'Realms of Thought' card in Pulse tab
+    await tester.tap(find.text('Realms of Thought'));
+    await tester.pumpAndSettle();
+
+    // Should be in Realms tab now
+    expect(find.text('Forge Realm'), findsOneWidget);
+
+    // 2. Return to Pulse tab
+    await tester.tap(find.text('Pulse'));
+    await tester.pumpAndSettle();
+
+    // 3. Tap 'Flagged Reports' card
+    await tester.tap(find.text('Flagged Reports'));
+    await tester.pumpAndSettle();
+
+    // Should be in Moderation tab
+    expect(find.text('Pending'), findsOneWidget);
+
+    // 4. Return to Pulse tab and tap 'Veiled Scrolls'
+    await tester.tap(find.text('Pulse'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Veiled Scrolls'));
+    await tester.pumpAndSettle();
+
+    // Should be in Scrolls tab with Moderated selected
+    expect(find.text('All Scrolls'), findsOneWidget);
+  });
+
+  testWidgets('Admin can forge a new Realm and see real-time UI confirmation', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: AdminCmsScreen(),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // Navigate to Realms tab
+    await tester.tap(find.text('Realms'));
+    await tester.pumpAndSettle();
+
+    // Tap 'Forge Realm' button
+    await tester.tap(find.text('Forge Realm').first);
+    await tester.pumpAndSettle();
+
+    // Dialog should open
+    expect(find.text('Forge New Realm'), findsOneWidget);
+
+    // Fill in category name
+    await tester.enterText(find.byType(TextField).first, 'Mystic Reveries');
+    await tester.pumpAndSettle();
+
+    // Tap 'Forge Realm' inside dialog
+    await tester.tap(find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.widgetWithText(ElevatedButton, 'Forge Realm'),
+    ));
+    await tester.pumpAndSettle();
+
+    // Verify SnackBar appears
+    expect(find.text('Realm "Mystic Reveries" forged into existence.'), findsOneWidget);
+  });
 }

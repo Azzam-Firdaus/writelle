@@ -31,6 +31,15 @@ class AdminRepository {
   final List<CategoryModel> _localCategories = [];
   final List<CuratorAuditLogModel> _localAuditLogs = [];
   final List<AdminAuthorModel> _localAuthors = [];
+  final List<StoryModel> _localStories = [];
+
+  void _ensureMockDataSeeded() {
+    if (_localReports.isEmpty) _seedMockReports();
+    if (_localCategories.isEmpty) _seedMockCategories();
+    if (_localAuditLogs.isEmpty) _seedMockAuditLogs();
+    if (_localAuthors.isEmpty) _seedMockAuthors();
+    if (_localStories.isEmpty) _seedMockStories();
+  }
 
   static final RegExp _uuidRegex = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
@@ -45,16 +54,29 @@ class AdminRepository {
   Future<AdminStatsModel> getStats() async {
     final client = _supabase;
     if (client == null) {
-      return const AdminStatsModel(
-        totalStories: 12,
-        publishedStories: 10,
-        moderatedStories: 1,
-        draftStories: 1,
-        pendingReports: 2,
-        totalReports: 3,
-        totalAuthors: 8,
-        totalCurators: 2,
-        totalCategories: 6,
+      _ensureMockDataSeeded();
+      final totalStories = _localStories.where((s) => s.deletedAt == null).length;
+      final publishedStories = _localStories.where((s) => s.deletedAt == null && s.status == 'published').length;
+      final moderatedStories = _localStories.where((s) => s.deletedAt == null && s.status == 'moderated').length;
+      final draftStories = _localStories.where((s) => s.deletedAt == null && s.status == 'draft').length;
+      final deletedStories = _localStories.where((s) => s.deletedAt != null).length;
+      final pendingReports = _localReports.where((r) => r.status == 'pending').length;
+      final totalReports = _localReports.length;
+      final totalAuthors = _localAuthors.length;
+      final totalCurators = _localAuthors.where((a) => a.role == 'curator' || a.role == 'admin').length;
+      final totalCategories = _localCategories.length;
+
+      return AdminStatsModel(
+        totalStories: totalStories,
+        publishedStories: publishedStories,
+        moderatedStories: moderatedStories,
+        draftStories: draftStories,
+        deletedStories: deletedStories,
+        pendingReports: pendingReports,
+        totalReports: totalReports,
+        totalAuthors: totalAuthors,
+        totalCurators: totalCurators,
+        totalCategories: totalCategories,
       );
     }
 
@@ -428,6 +450,13 @@ class AdminRepository {
       }
     }
 
+    // Update in local stories cache
+    for (int i = 0; i < _localStories.length; i++) {
+      if (_localStories[i].id == storyId) {
+        _localStories[i] = _localStories[i].copyWith(status: newStatus);
+      }
+    }
+
     final client = _supabase;
     if (client != null && _isValidUuid(storyId)) {
       try {
@@ -469,6 +498,16 @@ class AdminRepository {
 
   /// Soft deletes a story into 14-day retention trash (by curator/admin)
   Future<void> softDeleteStory(String storyId, {String? storyTitle}) async {
+    // Update local stories cache
+    for (int i = 0; i < _localStories.length; i++) {
+      if (_localStories[i].id == storyId) {
+        _localStories[i] = _localStories[i].copyWith(
+          deletedAt: DateTime.now(),
+          deletedByCurator: true,
+        );
+      }
+    }
+
     final client = _supabase;
     if (client != null) {
       try {
@@ -516,6 +555,16 @@ class AdminRepository {
 
   /// Restores a soft-deleted story from 14-day trash back to public sanctuary
   Future<void> restoreStory(String storyId, {String? storyTitle}) async {
+    // Update local stories cache
+    for (int i = 0; i < _localStories.length; i++) {
+      if (_localStories[i].id == storyId) {
+        _localStories[i] = _localStories[i].copyWith(
+          clearDeletedAt: true,
+          deletedByCurator: false,
+        );
+      }
+    }
+
     final client = _supabase;
     if (client != null) {
       try {
@@ -561,6 +610,9 @@ class AdminRepository {
 
   /// Permanently deletes a story from the sanctuary database (admin/curator override)
   Future<void> permanentlyDeleteStory(String storyId, {String? storyTitle}) async {
+    // Update local stories cache
+    _localStories.removeWhere((s) => s.id == storyId);
+
     final client = _supabase;
     if (client != null) {
       try {
@@ -630,7 +682,23 @@ class AdminRepository {
     String? searchQuery,
   }) async {
     final client = _supabase;
-    if (client == null) return [];
+    if (client == null) {
+      _ensureMockDataSeeded();
+      var list = List<StoryModel>.from(_localStories);
+      if (statusFilter == 'deleted') {
+        list = list.where((s) => s.deletedAt != null).toList();
+      } else {
+        list = list.where((s) => s.deletedAt == null).toList();
+        if (statusFilter != null && statusFilter != 'all') {
+          list = list.where((s) => s.status == statusFilter).toList();
+        }
+      }
+      if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+        final query = searchQuery.trim().toLowerCase();
+        list = list.where((s) => s.title.toLowerCase().contains(query)).toList();
+      }
+      return list;
+    }
 
     // Trigger auto-purge of any expired 14-day deleted stories in the background
     unawaited(purgeExpiredDeletedStories());
@@ -710,7 +778,10 @@ class AdminRepository {
   /// Fetches all categories
   Future<List<CategoryModel>> getCategories() async {
     final client = _supabase;
-    if (client == null) return _localCategories;
+    if (client == null) {
+      if (_localCategories.isEmpty) _seedMockCategories();
+      return _localCategories;
+    }
 
     try {
       final response = await client
@@ -996,6 +1067,94 @@ class AdminRepository {
         targetTitle: 'Whispers Beneath the Autumn Boughs',
         details: 'Report status marked as reviewed',
         createdAt: DateTime.now().subtract(const Duration(hours: 4)),
+      ),
+    ]);
+  }
+
+  void _seedMockCategories() {
+    _localCategories.addAll([
+      const CategoryModel(id: 'cat-1', name: 'Reflections', slug: 'reflections', description: 'Introspective essays on memory and quiet thought'),
+      const CategoryModel(id: 'cat-2', name: 'Philosophy', slug: 'philosophy', description: 'Explorations into meaning, ethics, and existential wonder'),
+      const CategoryModel(id: 'cat-3', name: 'Solitude', slug: 'solitude', description: 'Meditations penned in stillness and solitude'),
+      const CategoryModel(id: 'cat-4', name: 'Nostalgia', slug: 'nostalgia', description: 'Reminiscences of faded summers and vintage days'),
+      const CategoryModel(id: 'cat-5', name: 'Whispers', slug: 'whispers', description: 'Delicate fragments of poetry and midnight observations'),
+      const CategoryModel(id: 'cat-6', name: 'Chronicles', slug: 'chronicles', description: 'Extended serialized memoirs and historical reflections'),
+    ]);
+  }
+
+  void _seedMockStories() {
+    _localStories.addAll([
+      StoryModel(
+        id: 'story-mock-1',
+        title: 'Whispers Beneath the Autumn Boughs',
+        content: 'The leaves fell like embers across the stone path...\n\n> In stillness we find the answers we never sought.\n\nA quiet journey through the forest.',
+        categoryId: 'cat-5',
+        categoryName: 'Whispers',
+        categorySlug: 'whispers',
+        isAnonymous: false,
+        authorName: 'AutumnPoet',
+        createdAt: DateTime.now().subtract(const Duration(days: 2)),
+        status: 'published',
+        viewsCount: 142,
+        likesCount: 18,
+      ),
+      StoryModel(
+        id: 'story-mock-2',
+        title: 'Echoes of Midnight Solitude',
+        content: 'When the city sleeps, the soul awakens to its own rhythm...\n\nWalking empty streets at 3 AM.',
+        categoryId: 'cat-3',
+        categoryName: 'Solitude',
+        categorySlug: 'solitude',
+        isAnonymous: true,
+        authorName: 'Anonymous Scribe',
+        createdAt: DateTime.now().subtract(const Duration(days: 4)),
+        status: 'published',
+        viewsCount: 88,
+        likesCount: 12,
+      ),
+      StoryModel(
+        id: 'story-99',
+        title: 'Violent Outbursts in the Grove',
+        content: 'Content flagged and held for moderation inspection.',
+        categoryId: 'cat-1',
+        categoryName: 'Reflections',
+        categorySlug: 'reflections',
+        isAnonymous: true,
+        authorName: 'Anonymous Scribe',
+        createdAt: DateTime.now().subtract(const Duration(days: 6)),
+        status: 'moderated',
+        viewsCount: 15,
+        likesCount: 1,
+      ),
+      StoryModel(
+        id: 'story-draft-1',
+        title: 'Unfinished Parchment of Dawn',
+        content: 'Draft musings waiting for editorial polish.',
+        categoryId: 'cat-2',
+        categoryName: 'Philosophy',
+        categorySlug: 'philosophy',
+        isAnonymous: false,
+        authorName: 'SanctuaryKeeper',
+        createdAt: DateTime.now().subtract(const Duration(days: 1)),
+        status: 'draft',
+        viewsCount: 0,
+        likesCount: 0,
+      ),
+      StoryModel(
+        id: 'story-trash-1',
+        title: 'Discarded Fragment of Twilight',
+        content: 'Story moved to trash retention.',
+        categoryId: 'cat-4',
+        categoryName: 'Nostalgia',
+        categorySlug: 'nostalgia',
+        isAnonymous: true,
+        authorName: 'Anonymous Scribe',
+        createdAt: DateTime.now().subtract(const Duration(days: 7)),
+        deletedAt: DateTime.now().subtract(const Duration(days: 2)),
+        deletedByCurator: true,
+        status: 'published',
+        viewsCount: 10,
+        likesCount: 0,
       ),
     ]);
   }

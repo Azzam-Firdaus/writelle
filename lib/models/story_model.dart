@@ -20,6 +20,7 @@ class StoryModel {
   final DateTime createdAt;
   final DateTime? deletedAt;
   final bool deletedByCurator;
+  final String status;
   final int viewsCount;
   final int likesCount;
   final bool isLiked;
@@ -43,6 +44,7 @@ class StoryModel {
     required this.createdAt,
     this.deletedAt,
     this.deletedByCurator = false,
+    this.status = 'published',
     this.viewsCount = 0,
     this.likesCount = 0,
     this.isLiked = false,
@@ -95,6 +97,7 @@ class StoryModel {
           : DateTime.now(),
       deletedAt: map['deleted_at'] != null ? DateTime.tryParse(map['deleted_at'] as String) : null,
       deletedByCurator: map['deleted_by_curator'] as bool? ?? false,
+      status: map['status'] as String? ?? 'published',
       viewsCount: (map['views_count'] as num?)?.toInt() ?? 0,
       likesCount: (map['likes_count'] as num?)?.toInt() ?? 0,
       isLiked: isLiked,
@@ -121,6 +124,7 @@ class StoryModel {
     DateTime? deletedAt,
     bool clearDeletedAt = false,
     bool? deletedByCurator,
+    String? status,
     int? viewsCount,
     int? likesCount,
     bool? isLiked,
@@ -145,6 +149,7 @@ class StoryModel {
       createdAt: createdAt ?? this.createdAt,
       deletedAt: clearDeletedAt ? null : (deletedAt ?? this.deletedAt),
       deletedByCurator: deletedByCurator ?? this.deletedByCurator,
+      status: status ?? this.status,
       viewsCount: viewsCount ?? this.viewsCount,
       likesCount: likesCount ?? this.likesCount,
       isLiked: isLiked ?? this.isLiked,
