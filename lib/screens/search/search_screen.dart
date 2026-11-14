@@ -14,6 +14,7 @@ import '../../models/user_profile_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/feed_provider.dart';
 import '../../repositories/follow_repository.dart';
+import '../../repositories/story_repository.dart';
 import '../profile/public_profile_screen.dart';
 import '../reader/story_reader_screen.dart';
 
@@ -46,6 +47,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _searchController = TextEditingController();
   SearchScope _selectedScope = SearchScope.stories;
   StorySortOption _selectedSort = StorySortOption.latest;
+  String _selectedCategorySlug = 'all';
   Timer? _debounceTimer;
 
   void _onSearchChanged(String _) {
@@ -70,7 +72,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final storiesAsync = ref.watch(feedStoriesProvider);
+    final storiesAsync = ref.watch(exploreStoriesProvider);
+    final categoriesAsync = ref.watch(categoriesProvider);
+    final categories = (categoriesAsync.value != null && categoriesAsync.value!.isNotEmpty)
+        ? categoriesAsync.value!
+        : StoryRepository.defaultCategories;
 
     return WrittleAmbientBackground(
       variant: AmbientVariant.explore,
@@ -187,7 +193,91 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ),
 
             if (_selectedScope == SearchScope.stories) ...[
-              // 3. Sort Options (Horizontal Literary Pills)
+              // 3. Category / Realm Filter (Horizontal Literary Chips)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 4.0),
+                child: Row(
+                  children: [
+                    Text(
+                      'REALM:',
+                      style: AppTypography.kicker.copyWith(
+                        color: AppColors.textTertiaryColor(context),
+                        fontSize: 10,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        child: Row(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6.0),
+                              child: InkWell(
+                                onTap: () => setState(() => _selectedCategorySlug = 'all'),
+                                borderRadius: BorderRadius.circular(16),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: _selectedCategorySlug == 'all'
+                                        ? AppColors.burntSienna
+                                        : AppColors.softParchment,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: _selectedCategorySlug == 'all'
+                                          ? AppColors.burntSienna
+                                          : AppColors.borderLight,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'All Realms',
+                                    style: AppTypography.captionMeta.copyWith(
+                                      fontSize: 11,
+                                      fontWeight: _selectedCategorySlug == 'all' ? FontWeight.w600 : FontWeight.w500,
+                                      color: _selectedCategorySlug == 'all' ? Colors.white : AppColors.textPrimaryColor(context),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            ...categories.map((cat) {
+                              final isSelected = _selectedCategorySlug == cat.slug;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 6.0),
+                                child: InkWell(
+                                  onTap: () => setState(() => _selectedCategorySlug = cat.slug),
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: isSelected ? AppColors.burntSienna : AppColors.softParchment,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: isSelected ? AppColors.burntSienna : AppColors.borderLight,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      cat.name,
+                                      style: AppTypography.captionMeta.copyWith(
+                                        fontSize: 11,
+                                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                                        color: isSelected ? Colors.white : AppColors.textPrimaryColor(context),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // 4. Sort Options (Horizontal Literary Pills)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 4.0),
                 child: Row(
@@ -278,6 +368,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         final query = _searchController.text.trim().toLowerCase();
 
         var filtered = allStories.where((s) {
+          if (_selectedCategorySlug != 'all' && s.categorySlug != _selectedCategorySlug) {
+            return false;
+          }
           if (query.isEmpty) return true;
           return s.title.toLowerCase().contains(query) ||
               s.authorName.toLowerCase().contains(query) ||
@@ -341,6 +434,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   final repo = ref.read(storyRepositoryProvider);
                   await repo.toggleLike(story.id);
                   ref.invalidate(feedStoriesProvider);
+                  ref.invalidate(exploreStoriesProvider);
                   ref.invalidate(bookmarkedStoriesProvider);
                   ref.invalidate(myPublishedStoriesProvider);
                   ref.invalidate(myDraftStoriesProvider);
@@ -349,6 +443,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   final repo = ref.read(storyRepositoryProvider);
                   await repo.toggleBookmark(story.id);
                   ref.invalidate(feedStoriesProvider);
+                  ref.invalidate(exploreStoriesProvider);
                   ref.invalidate(bookmarkedStoriesProvider);
                   ref.invalidate(myPublishedStoriesProvider);
                   ref.invalidate(myDraftStoriesProvider);

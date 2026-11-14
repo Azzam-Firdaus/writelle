@@ -782,7 +782,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
             const Icon(Icons.auto_stories_outlined, size: 16, color: AppColors.burntSienna),
             const SizedBox(width: 6),
             Text(
-              'Kategori Tulisan',
+              'Tale Category',
               style: AppTypography.uiBodyMedium.copyWith(
                 fontWeight: FontWeight.w700,
                 fontSize: 13,

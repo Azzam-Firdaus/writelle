@@ -62,6 +62,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
             callback: (_) {
               if (mounted) {
                 ref.invalidate(feedStoriesProvider);
+                ref.invalidate(exploreStoriesProvider);
                 ref.invalidate(bookmarkedStoriesProvider);
                 ref.invalidate(myPublishedStoriesProvider);
               }
@@ -74,6 +75,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
             callback: (_) {
               if (mounted) {
                 ref.invalidate(feedStoriesProvider);
+                ref.invalidate(exploreStoriesProvider);
                 ref.invalidate(bookmarkedStoriesProvider);
                 ref.invalidate(myPublishedStoriesProvider);
               }
@@ -86,6 +88,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
             callback: (_) {
               if (mounted) {
                 ref.invalidate(feedStoriesProvider);
+                ref.invalidate(exploreStoriesProvider);
                 ref.invalidate(bookmarkedStoriesProvider);
                 ref.invalidate(myPublishedStoriesProvider);
               }

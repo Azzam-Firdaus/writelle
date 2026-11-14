@@ -43,6 +43,19 @@ final feedStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
   return stories.where((story) => !blockedAuthorIds.contains(story.userId)).toList();
 });
 
+/// Fetches all published stories for exploration, independent of the home feed category filter.
+final exploreStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
+  ref.watch(currentUserIdProvider);
+  final repo = ref.watch(storyRepositoryProvider);
+  final blockedAuthorsAsync = ref.watch(blockedAuthorsProvider);
+  final blockedAuthorIds = blockedAuthorsAsync.value ?? <String>{};
+
+  final stories = await repo.getPublicStories(categorySlug: 'all');
+  if (blockedAuthorIds.isEmpty) return stories;
+
+  return stories.where((story) => !blockedAuthorIds.contains(story.userId)).toList();
+});
+
 /// Fetches user's bookmarked stories.
 final bookmarkedStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
   // Re-run whenever auth user ID changes

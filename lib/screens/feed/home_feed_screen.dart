@@ -16,6 +16,7 @@ import '../../models/story_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/ethos_provider.dart';
 import '../../providers/feed_provider.dart';
+import '../../repositories/story_repository.dart';
 import '../editor/story_editor_screen.dart';
 import '../reader/story_reader_screen.dart';
 import '../search/search_screen.dart';
@@ -48,6 +49,9 @@ class HomeFeedScreen extends ConsumerWidget {
     final categoriesAsync = ref.watch(categoriesProvider);
     final selectedCategory = ref.watch(selectedCategoryProvider);
     final storiesAsync = ref.watch(feedStoriesProvider);
+    final categories = (categoriesAsync.value != null && categoriesAsync.value!.isNotEmpty)
+        ? categoriesAsync.value!
+        : StoryRepository.defaultCategories;
     final penName = ref.watch(currentUserProfileProvider.select((p) => p.value?.penName));
     final authRepo = ref.watch(authRepositoryProvider);
 
@@ -134,36 +138,30 @@ class HomeFeedScreen extends ConsumerWidget {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8.0),
-                  child: categoriesAsync.when(
-                    loading: () => const SizedBox(height: 38),
-                    error: (_, _) => const SizedBox.shrink(),
-                    data: (categories) {
-                      return SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        child: Row(
-                          children: [
-                            CategoryChip(
-                              label: 'All Tales',
-                              isSelected: selectedCategory == 'all',
-                              onTap: () {
-                                ref.read(selectedCategoryProvider.notifier).setCategory('all');
-                              },
-                            ),
-                            ...categories.map(
-                              (cat) => CategoryChip(
-                                label: cat.name,
-                                isSelected: selectedCategory == cat.slug,
-                                onTap: () {
-                                  ref.read(selectedCategoryProvider.notifier).setCategory(cat.slug);
-                                },
-                              ),
-                            ),
-                          ],
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: Row(
+                      children: [
+                        CategoryChip(
+                          label: 'All Tales',
+                          isSelected: selectedCategory == 'all',
+                          onTap: () {
+                            ref.read(selectedCategoryProvider.notifier).setCategory('all');
+                          },
                         ),
-                      );
-                    },
+                        ...categories.map(
+                          (cat) => CategoryChip(
+                            label: cat.name,
+                            isSelected: selectedCategory == cat.slug,
+                            onTap: () {
+                              ref.read(selectedCategoryProvider.notifier).setCategory(cat.slug);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

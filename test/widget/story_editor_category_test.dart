@@ -22,8 +22,8 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // 1. Verify "Kategori Tulisan" header is clearly visible
-    expect(find.text('Kategori Tulisan'), findsOneWidget);
+    // 1. Verify "Tale Category" header is clearly visible
+    expect(find.text('Tale Category'), findsOneWidget);
 
     // 2. Verify DropdownButton is rendered with initial category
     expect(find.byType(DropdownButton<String>), findsOneWidget);
