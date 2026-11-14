@@ -51,18 +51,17 @@ void main() {
     // Verify Chronicles scope is active
     expect(find.text('Chronicles'), findsOneWidget);
 
-    // Verify REALM filter row exists
-    expect(find.text('REALM:'), findsOneWidget);
-    expect(find.text('All Realms'), findsOneWidget);
+    // Verify Category filter row exists with CategoryChips matching Home
+    expect(find.text('All Tales'), findsOneWidget);
     expect(find.text('Reflections'), findsWidgets);
     expect(find.text('Romance'), findsWidgets);
 
-    // Tap on Romance realm chip
+    // Tap on Romance category chip
     await tester.tap(find.text('Romance').first);
     await tester.pumpAndSettle();
 
-    // Tap back to All Realms
-    await tester.tap(find.text('All Realms'));
+    // Tap back to All Tales
+    await tester.tap(find.text('All Tales'));
     await tester.pumpAndSettle();
   });
 }

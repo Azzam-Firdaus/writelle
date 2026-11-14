@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/widgets/category_chip.dart';
 import '../../core/widgets/empty_state_widget.dart';
 import '../../core/widgets/story_card.dart';
 import '../../core/widgets/writtle_ambient_background.dart';
@@ -193,87 +194,33 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ),
 
             if (_selectedScope == SearchScope.stories) ...[
-              // 3. Category / Realm Filter (Horizontal Literary Chips)
+              // 3. Category Filter Chips (Identical to Home feed)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 4.0),
-                child: Row(
-                  children: [
-                    Text(
-                      'REALM:',
-                      style: AppTypography.kicker.copyWith(
-                        color: AppColors.textTertiaryColor(context),
-                        fontSize: 10,
+                padding: const EdgeInsets.symmetric(vertical: 4.0),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Row(
+                    children: [
+                      CategoryChip(
+                        label: 'All Tales',
+                        isSelected: _selectedCategorySlug == 'all',
+                        onTap: () {
+                          setState(() => _selectedCategorySlug = 'all');
+                        },
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6.0),
-                              child: InkWell(
-                                onTap: () => setState(() => _selectedCategorySlug = 'all'),
-                                borderRadius: BorderRadius.circular(16),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: _selectedCategorySlug == 'all'
-                                        ? AppColors.burntSienna
-                                        : AppColors.softParchment,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: _selectedCategorySlug == 'all'
-                                          ? AppColors.burntSienna
-                                          : AppColors.borderLight,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    'All Realms',
-                                    style: AppTypography.captionMeta.copyWith(
-                                      fontSize: 11,
-                                      fontWeight: _selectedCategorySlug == 'all' ? FontWeight.w600 : FontWeight.w500,
-                                      color: _selectedCategorySlug == 'all' ? Colors.white : AppColors.textPrimaryColor(context),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            ...categories.map((cat) {
-                              final isSelected = _selectedCategorySlug == cat.slug;
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 6.0),
-                                child: InkWell(
-                                  onTap: () => setState(() => _selectedCategorySlug = cat.slug),
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: isSelected ? AppColors.burntSienna : AppColors.softParchment,
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: isSelected ? AppColors.burntSienna : AppColors.borderLight,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      cat.name,
-                                      style: AppTypography.captionMeta.copyWith(
-                                        fontSize: 11,
-                                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                                        color: isSelected ? Colors.white : AppColors.textPrimaryColor(context),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }),
-                          ],
+                      ...categories.map(
+                        (cat) => CategoryChip(
+                          label: cat.name,
+                          isSelected: _selectedCategorySlug == cat.slug,
+                          onTap: () {
+                            setState(() => _selectedCategorySlug = cat.slug);
+                          },
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
 
@@ -368,7 +315,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         final query = _searchController.text.trim().toLowerCase();
 
         var filtered = allStories.where((s) {
-          if (_selectedCategorySlug != 'all' && s.categorySlug != _selectedCategorySlug) {
+          if (_selectedCategorySlug != 'all' &&
+              s.categorySlug.toLowerCase() != _selectedCategorySlug.toLowerCase()) {
             return false;
           }
           if (query.isEmpty) return true;

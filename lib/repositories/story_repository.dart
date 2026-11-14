@@ -145,7 +145,9 @@ class StoryRepository {
     }
   }
 
-  /// Fetches published stories from public_stories_view ensuring anonymity.
+  static bool _publicStoriesViewAvailable = false;
+
+  /// Fetches published stories ensuring anonymity and category isolation.
   Future<List<StoryModel>> getPublicStories({
     String? categorySlug,
     int page = 0,
@@ -157,37 +159,66 @@ class StoryRepository {
     final from = page * limit;
     final to = from + limit - 1;
 
-    var query = client.from('public_stories_view').select();
+    final isFilteringCategory = categorySlug != null &&
+        categorySlug.isNotEmpty &&
+        categorySlug.toLowerCase() != 'all';
 
-    if (categorySlug != null && categorySlug.isNotEmpty && categorySlug != 'all') {
-      query = query.eq('category_slug', categorySlug);
+    final allCategories = await getCategories();
+    final categoryById = {for (final c in allCategories) c.id: c};
+    final categoryBySlug = {for (final c in allCategories) c.slug.toLowerCase(): c};
+
+    CategoryModel? targetCategory;
+    if (isFilteringCategory) {
+      targetCategory = categoryBySlug[categorySlug.toLowerCase()];
     }
 
     List<dynamic> responseList = [];
-    try {
-      final response = await query
-          .order('published_at', ascending: false)
-          .range(from, to)
-          .timeout(const Duration(seconds: 8));
-      responseList = response as List;
-    } catch (e) {
-      final errStr = e.toString().toLowerCase();
-      debugPrint('[StoryRepository] public_stories_view query notice: $e');
-      if (errStr.contains('socketexception') ||
-          errStr.contains('host lookup') ||
-          errStr.contains('timeoutexception') ||
-          errStr.contains('connection refused')) {
-        return [];
+
+    if (_publicStoriesViewAvailable) {
+      var query = client.from('public_stories_view').select();
+      if (isFilteringCategory) {
+        query = query.eq('category_slug', categorySlug);
       }
+      try {
+        final response = await query
+            .order('published_at', ascending: false)
+            .range(from, to)
+            .timeout(const Duration(seconds: 8));
+        responseList = response as List;
+      } catch (e) {
+        final errStr = e.toString().toLowerCase();
+        debugPrint('[StoryRepository] public_stories_view query notice: $e');
+        if (errStr.contains('42p01') || errStr.contains('does not exist')) {
+          _publicStoriesViewAvailable = false;
+        }
+        if (errStr.contains('socketexception') ||
+            errStr.contains('host lookup') ||
+            errStr.contains('timeoutexception') ||
+            errStr.contains('connection refused')) {
+          return [];
+        }
+      }
+    }
+
+    if (!_publicStoriesViewAvailable || responseList.isEmpty) {
       try {
         var directQuery = client
             .from('stories')
-            .select('*, categories:category_id(name, slug)')
+            .select('*, categories:category_id(id, name, slug)')
             .eq('status', 'published')
             .isFilter('deleted_at', null);
 
-        if (categorySlug != null && categorySlug.isNotEmpty && categorySlug != 'all') {
-          directQuery = directQuery.eq('categories.slug', categorySlug);
+        if (isFilteringCategory) {
+          if (targetCategory != null) {
+            directQuery = directQuery.eq('category_id', targetCategory.id);
+          } else {
+            directQuery = client
+                .from('stories')
+                .select('*, categories:category_id!inner(id, name, slug)')
+                .eq('status', 'published')
+                .isFilter('deleted_at', null)
+                .eq('categories.slug', categorySlug);
+          }
         }
 
         final directRes = await directQuery
@@ -228,12 +259,21 @@ class StoryRepository {
         responseList = rawList.map((item) {
           final m = Map<String, dynamic>.from(item as Map<String, dynamic>);
           final cat = m['categories'] as Map<String, dynamic>?;
+          final catId = m['category_id'] as String?;
+          final resolvedCat = cat != null && cat['name'] != null
+              ? CategoryModel.fromMap(cat)
+              : (catId != null ? categoryById[catId] : null);
+
           final isAnon = m['is_anonymous'] as bool? ?? true;
           final uId = m['user_id'] as String?;
-          m['category_name'] = cat?['name'] ?? 'Reflections';
-          m['category_slug'] = cat?['slug'] ?? 'reflections';
+
+          m['category_name'] = resolvedCat?.name ?? targetCategory?.name ?? 'Reflections';
+          m['category_slug'] = resolvedCat?.slug ?? targetCategory?.slug ?? 'reflections';
           m['author_name'] = isAnon ? 'Anonymous' : (uId != null ? (penNames[uId] ?? 'Author') : 'Author');
           m['author_avatar_url'] = isAnon ? null : (uId != null ? avatars[uId] : null);
+          if (isAnon) {
+            m['user_id'] = null;
+          }
           return m;
         }).toList();
       } catch (fallbackErr) {
@@ -307,6 +347,15 @@ class StoryRepository {
       map['likes_count'] = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
 
       stories.add(StoryModel.fromMap(map, isLiked: isLiked, isBookmarked: isBookmarked));
+    }
+
+    if (isFilteringCategory) {
+      return stories.where((s) {
+        if (targetCategory != null) {
+          return s.categoryId == targetCategory.id || s.categorySlug.toLowerCase() == categorySlug.toLowerCase();
+        }
+        return s.categorySlug.toLowerCase() == categorySlug.toLowerCase();
+      }).toList();
     }
 
     return stories;
@@ -789,26 +838,37 @@ class StoryRepository {
       if (storyIds.isEmpty) return [];
 
       List<dynamic> responseList = [];
-      try {
-        final response = await client
-            .from('public_stories_view')
-            .select()
-            .inFilter('id', storyIds)
-            .timeout(const Duration(seconds: 8));
-        responseList = response as List;
-      } catch (e) {
-        final errStr = e.toString().toLowerCase();
-        debugPrint('[StoryRepository] Bookmarks view query notice: $e');
-        if (errStr.contains('socketexception') ||
-            errStr.contains('host lookup') ||
-            errStr.contains('timeoutexception') ||
-            errStr.contains('connection refused')) {
-          return [];
-        }
+      if (_publicStoriesViewAvailable) {
         try {
+          final response = await client
+              .from('public_stories_view')
+              .select()
+              .inFilter('id', storyIds)
+              .timeout(const Duration(seconds: 8));
+          responseList = response as List;
+        } catch (e) {
+          final errStr = e.toString().toLowerCase();
+          debugPrint('[StoryRepository] Bookmarks view query notice: $e');
+          if (errStr.contains('42p01') || errStr.contains('does not exist')) {
+            _publicStoriesViewAvailable = false;
+          }
+          if (errStr.contains('socketexception') ||
+              errStr.contains('host lookup') ||
+              errStr.contains('timeoutexception') ||
+              errStr.contains('connection refused')) {
+            return [];
+          }
+        }
+      }
+
+      if (!_publicStoriesViewAvailable || responseList.isEmpty) {
+        try {
+          final allCategories = await getCategories();
+          final categoryById = {for (final c in allCategories) c.id: c};
+
           final directRes = await client
               .from('stories')
-              .select('*, categories:category_id(name, slug)')
+              .select('*, categories:category_id(id, name, slug)')
               .inFilter('id', storyIds)
               .isFilter('deleted_at', null)
               .eq('status', 'published')
@@ -847,10 +907,15 @@ class StoryRepository {
           responseList = rawList.map((item) {
             final m = Map<String, dynamic>.from(item as Map<String, dynamic>);
             final cat = m['categories'] as Map<String, dynamic>?;
+            final catId = m['category_id'] as String?;
+            final resolvedCat = cat != null && cat['name'] != null
+                ? CategoryModel.fromMap(cat)
+                : (catId != null ? categoryById[catId] : null);
+
             final isAnon = m['is_anonymous'] as bool? ?? true;
             final uId = m['user_id'] as String?;
-            m['category_name'] = cat?['name'] ?? 'Reflections';
-            m['category_slug'] = cat?['slug'] ?? 'reflections';
+            m['category_name'] = resolvedCat?.name ?? 'Reflections';
+            m['category_slug'] = resolvedCat?.slug ?? 'reflections';
             m['author_name'] = isAnon ? 'Anonymous' : (uId != null ? (penNames[uId] ?? 'Author') : 'Author');
             m['author_avatar_url'] = isAnon ? null : (uId != null ? avatars[uId] : null);
             return m;

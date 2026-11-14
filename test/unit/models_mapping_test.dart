@@ -97,5 +97,21 @@ void main() {
       expect(adminProfile.isAdmin, isTrue);
       expect(adminProfile.toMap()['role'], equals('admin'));
     });
+
+    test('StoryModel preserves category slug and name correctly for category filtering', () {
+      final story = StoryModel(
+        id: 'story-1',
+        categoryId: 'cat-romance',
+        categoryName: 'Romance',
+        categorySlug: 'romance',
+        title: 'Title',
+        content: 'Content',
+        isAnonymous: true,
+        authorName: 'Anonymous',
+        createdAt: DateTime.now(),
+      );
+      expect(story.categorySlug, equals('romance'));
+      expect(story.categoryName, equals('Romance'));
+    });
   });
 }
