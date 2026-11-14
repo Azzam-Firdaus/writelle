@@ -23,10 +23,44 @@ class StoryRepository {
     }
   }
 
+  /// Standard sanctuary default categories for offline fallback and immediate render.
+  static const List<CategoryModel> defaultCategories = [
+    CategoryModel(
+      id: '82cbf104-2f5c-4896-9510-b972198ac9fb',
+      name: 'Reflections',
+      slug: 'reflections',
+      description: 'Introspective thoughts and personal growth',
+    ),
+    CategoryModel(
+      id: 'c1156311-5291-40f6-b3ce-58cd37f1174e',
+      name: 'Romance',
+      slug: 'romance',
+      description: 'Love, heartbreak, and emotional encounters',
+    ),
+    CategoryModel(
+      id: '63b04769-7d7a-426f-9ed9-c5b7a6b48195',
+      name: 'Life Lessons',
+      slug: 'life-lessons',
+      description: 'Experiences that shaped perspectives',
+    ),
+    CategoryModel(
+      id: '8592825b-3ae3-45f7-a39a-f3cc7417d845',
+      name: 'Fiction',
+      slug: 'fiction',
+      description: 'Creative storytelling and imaginative prose',
+    ),
+    CategoryModel(
+      id: 'c2f62cee-2ea9-4b57-996c-939a4cfca442',
+      name: 'Confessions',
+      slug: 'confessions',
+      description: 'Secrets and untold burdens shared safely',
+    ),
+  ];
+
   /// Fetches all active categories.
   Future<List<CategoryModel>> getCategories() async {
     final client = _supabase;
-    if (client == null) return [];
+    if (client == null) return defaultCategories;
 
     try {
       final response = await client
@@ -35,12 +69,13 @@ class StoryRepository {
           .order('name', ascending: true)
           .timeout(const Duration(seconds: 7));
 
-      return (response as List)
+      final list = (response as List)
           .map((item) => CategoryModel.fromMap(item as Map<String, dynamic>))
           .toList();
+      return list.isNotEmpty ? list : defaultCategories;
     } catch (e) {
       debugPrint('[StoryRepository.getCategories] Notice: $e');
-      return [];
+      return defaultCategories;
     }
   }
 

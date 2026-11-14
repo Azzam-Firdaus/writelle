@@ -18,6 +18,7 @@ import '../../models/category_model.dart';
 import '../../models/story_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/feed_provider.dart';
+import '../../repositories/story_repository.dart';
 
 class StoryEditorScreen extends ConsumerStatefulWidget {
   final StoryModel? initialStory;
@@ -80,6 +81,8 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       _localCoverPath = (_coverUrl != null && !_coverUrl!.startsWith('http')) ? _coverUrl : null;
       _originalCoverPath = _localCoverPath;
       _showRealName = !s.isAnonymous;
+    } else {
+      _selectedCategoryId = StoryRepository.defaultCategories.first.id;
     }
   }
 
@@ -146,24 +149,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
   }
 
   Future<void> _handleCropCover() async {
-    String? sourcePath = _originalCoverPath ?? _localCoverPath;
-    if (sourcePath == null && _coverUrl != null && !kIsWeb) {
-      if (_coverUrl!.startsWith('http://') || _coverUrl!.startsWith('https://')) {
-        try {
-          final client = HttpClient();
-          final request = await client.getUrl(Uri.parse(_coverUrl!));
-          final response = await request.close();
-          final bytes = await consolidateHttpClientResponseBytes(response);
-          final tempFile = File('${Directory.systemTemp.path}/writtle_cover_src_${DateTime.now().millisecondsSinceEpoch}.jpg');
-          await tempFile.writeAsBytes(bytes);
-          sourcePath = tempFile.path;
-          _originalCoverPath = sourcePath;
-        } catch (_) {}
-      } else {
-        sourcePath = _coverUrl;
-      }
-    }
-
+    final sourcePath = _originalCoverPath ?? _localCoverPath;
     if (sourcePath == null || kIsWeb) return;
 
     final cropped = await WrittleImageCropper.crop(
@@ -204,7 +190,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (bottomCtx) {
-        final hasSource = (_originalCoverPath != null || _localCoverPath != null || _coverUrl != null) && !kIsWeb;
+        final hasSource = (_originalCoverPath != null || _localCoverPath != null) && !kIsWeb;
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -559,8 +545,10 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
 
     try {
       final repo = ref.read(storyRepositoryProvider);
-      final categories = ref.read(categoriesProvider).value ?? [];
-      final effectiveCatId = _selectedCategoryId ?? (categories.isNotEmpty ? categories.first.id : '');
+      final categories = ref.read(categoriesProvider).value ?? StoryRepository.defaultCategories;
+      final effectiveCatId = (_selectedCategoryId != null && categories.any((c) => c.id == _selectedCategoryId))
+          ? _selectedCategoryId!
+          : (categories.isNotEmpty ? categories.first.id : StoryRepository.defaultCategories.first.id);
       final isAnonymous = !_showRealName;
       final effectiveCover = (_coverUrl != null && _coverUrl!.isNotEmpty)
           ? _coverUrl
@@ -699,46 +687,22 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
               (_coverUrl != null && _coverUrl!.isNotEmpty)) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: _isCropped
-                  ? AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: _localCoverPath != null && !kIsWeb
-                          ? Image.file(
-                              File(_localCoverPath!),
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => StoryCoverImage(
-                                coverUrl: _coverUrl,
-                                fit: BoxFit.cover,
-                              ),
-                            )
-                          : StoryCoverImage(
-                              coverUrl: _coverUrl ?? _localCoverPath,
-                              fit: BoxFit.cover,
-                            ),
-                    )
-                  : Container(
-                      width: double.infinity,
-                      constraints: const BoxConstraints(maxHeight: 460),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceWarmColor(context),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.borderColor(context)),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: _localCoverPath != null && !kIsWeb
+                    ? Image.file(
+                        File(_localCoverPath!),
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) => StoryCoverImage(
+                          coverUrl: _coverUrl,
+                          fit: BoxFit.cover,
+                        ),
+                      )
+                    : StoryCoverImage(
+                        coverUrl: _coverUrl ?? _localCoverPath,
+                        fit: BoxFit.cover,
                       ),
-                      child: _localCoverPath != null && !kIsWeb
-                          ? Image.file(
-                              File(_localCoverPath!),
-                              fit: BoxFit.contain,
-                              errorBuilder: (context, error, stackTrace) => StoryCoverImage(
-                                coverUrl: _coverUrl,
-                                fit: BoxFit.contain,
-                              ),
-                            )
-                          : StoryCoverImage(
-                              coverUrl: _coverUrl ?? _localCoverPath,
-                              fit: BoxFit.contain,
-                            ),
-                    ),
+              ),
             ),
             const SizedBox(height: 20),
           ],
@@ -802,14 +766,121 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
     );
   }
 
+  Widget _buildCategorySelector(List<CategoryModel> categories) {
+    if (categories.isEmpty) return const SizedBox.shrink();
+
+    final selectedCat = categories.firstWhere(
+      (c) => c.id == _selectedCategoryId,
+      orElse: () => categories.first,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.auto_stories_outlined, size: 16, color: AppColors.burntSienna),
+                const SizedBox(width: 6),
+                Text(
+                  'Kategori Tulisan',
+                  style: AppTypography.uiBodyMedium.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: AppColors.textPrimaryColor(context),
+                  ),
+                ),
+              ],
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.burntSienna.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                selectedCat.name,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.burntSienna,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          child: Row(
+            children: categories.map((cat) {
+              final isSelected = cat.id == selectedCat.id;
+              return Padding(
+                padding: const EdgeInsets.only(right: 8.0),
+                child: InkWell(
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    setState(() => _selectedCategoryId = cat.id);
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? AppColors.burntSienna
+                          : AppColors.surfaceWarmColor(context),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: isSelected
+                            ? AppColors.burntSienna
+                            : AppColors.borderColor(context),
+                      ),
+                    ),
+                    child: Text(
+                      cat.name,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        color: isSelected ? Colors.white : AppColors.textPrimaryColor(context),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        if (selectedCat.description != null && selectedCat.description!.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            selectedCat.description!,
+            style: AppTypography.captionMeta.copyWith(
+              fontSize: 11.5,
+              fontStyle: FontStyle.italic,
+              color: AppColors.textSecondaryColor(context),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(categoriesProvider);
     final userProfileAsync = ref.watch(currentUserProfileProvider);
     final penName = userProfileAsync.value?.penName ?? 'Author';
-    final categories = categoriesAsync.value ?? [];
+    final categories = (categoriesAsync.value != null && categoriesAsync.value!.isNotEmpty)
+        ? categoriesAsync.value!
+        : StoryRepository.defaultCategories;
 
     if (_selectedCategoryId == null && categories.isNotEmpty) {
+      _selectedCategoryId = categories.first.id;
+    } else if (_selectedCategoryId != null && !categories.any((c) => c.id == _selectedCategoryId)) {
       _selectedCategoryId = categories.first.id;
     }
 
@@ -920,50 +991,8 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                     ),
                     const SizedBox(height: 14),
 
-                    // 3. Category Picker (Statis sesuai tampilan sebelumnya)
-                    categoriesAsync.when(
-                      loading: () => const SizedBox.shrink(),
-                      error: (err, stack) => const SizedBox.shrink(),
-                      data: (cats) {
-                        if (cats.isEmpty) return const SizedBox.shrink();
-                        return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceWarmColor(context),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.borderColor(context)),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              isExpanded: true,
-                              dropdownColor: AppColors.surface(context),
-                              hint: Text(
-                                'Select Tale Category',
-                                style: AppTypography.uiBodyMedium.copyWith(
-                                  color: AppColors.textSecondaryColor(context),
-                                ),
-                              ),
-                              value: _selectedCategoryId ?? cats.first.id,
-                              icon: const Icon(Icons.arrow_drop_down, color: AppColors.burntSienna),
-                              items: cats.map((cat) {
-                                return DropdownMenuItem<String>(
-                                  value: cat.id,
-                                  child: Text(
-                                    cat.name,
-                                    style: AppTypography.uiBodyMedium.copyWith(
-                                      color: AppColors.textPrimaryColor(context),
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                              onChanged: (val) {
-                                if (val != null) setState(() => _selectedCategoryId = val);
-                              },
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                    // 3. Category Picker (Pilihan Kategori Tulisan Real-time & Offline-safe)
+                    _buildCategorySelector(categories),
                     const SizedBox(height: 20),
 
                     // 3. Judul (Title TextField - Clean, prominent typography matching screenshot)
