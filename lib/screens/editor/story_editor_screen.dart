@@ -778,90 +778,65 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.auto_stories_outlined, size: 16, color: AppColors.burntSienna),
-                const SizedBox(width: 6),
-                Text(
-                  'Kategori Tulisan',
-                  style: AppTypography.uiBodyMedium.copyWith(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                    color: AppColors.textPrimaryColor(context),
-                  ),
-                ),
-              ],
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppColors.burntSienna.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                selectedCat.name,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.burntSienna,
-                ),
+            const Icon(Icons.auto_stories_outlined, size: 16, color: AppColors.burntSienna),
+            const SizedBox(width: 6),
+            Text(
+              'Kategori Tulisan',
+              style: AppTypography.uiBodyMedium.copyWith(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: AppColors.textPrimaryColor(context),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: categories.map((cat) {
-              final isSelected = cat.id == selectedCat.id;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8.0),
-                child: InkWell(
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    setState(() => _selectedCategoryId = cat.id);
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? AppColors.burntSienna
-                          : AppColors.surfaceWarmColor(context),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isSelected
-                            ? AppColors.burntSienna
-                            : AppColors.borderColor(context),
-                      ),
-                    ),
-                    child: Text(
-                      cat.name,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                        color: isSelected ? Colors.white : AppColors.textPrimaryColor(context),
-                      ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceWarmColor(context),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.borderColor(context)),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              dropdownColor: AppColors.surface(context),
+              value: selectedCat.id,
+              icon: const Icon(Icons.arrow_drop_down, color: AppColors.burntSienna),
+              items: categories.map((cat) {
+                return DropdownMenuItem<String>(
+                  value: cat.id,
+                  child: Text(
+                    cat.name,
+                    style: AppTypography.uiBodyMedium.copyWith(
+                      color: AppColors.textPrimaryColor(context),
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-              );
-            }).toList(),
+                );
+              }).toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  HapticFeedback.lightImpact();
+                  setState(() => _selectedCategoryId = val);
+                }
+              },
+            ),
           ),
         ),
         if (selectedCat.description != null && selectedCat.description!.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(
-            selectedCat.description!,
-            style: AppTypography.captionMeta.copyWith(
-              fontSize: 11.5,
-              fontStyle: FontStyle.italic,
-              color: AppColors.textSecondaryColor(context),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4.0),
+            child: Text(
+              selectedCat.description!,
+              style: AppTypography.captionMeta.copyWith(
+                fontSize: 11.5,
+                fontStyle: FontStyle.italic,
+                color: AppColors.textSecondaryColor(context),
+              ),
             ),
           ),
         ],

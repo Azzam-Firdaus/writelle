@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:writtle/screens/editor/story_editor_screen.dart';
 
 void main() {
-  testWidgets('StoryEditorScreen displays prominent Kategori Tulisan selector and allows category change', (tester) async {
+  testWidgets('StoryEditorScreen displays prominent Kategori Tulisan dropdown and allows category change', (tester) async {
     tester.view.physicalSize = const Size(1200, 2600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -25,22 +25,31 @@ void main() {
     // 1. Verify "Kategori Tulisan" header is clearly visible
     expect(find.text('Kategori Tulisan'), findsOneWidget);
 
-    // 2. Verify sanctuary default categories are rendered as interactive chips
-    expect(find.text('Reflections'), findsWidgets);
-    expect(find.text('Romance'), findsWidgets);
-    expect(find.text('Life Lessons'), findsWidgets);
-    expect(find.text('Fiction'), findsWidgets);
-    expect(find.text('Confessions'), findsWidgets);
+    // 2. Verify DropdownButton is rendered with initial category
+    expect(find.byType(DropdownButton<String>), findsOneWidget);
+    expect(find.text('Reflections'), findsOneWidget);
 
-    // 3. Tap on "Romance" chip to switch category
-    await tester.tap(find.text('Romance').first);
+    // 3. Tap on Dropdown to open menu
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+
+    // Verify dropdown items appear
+    expect(find.text('Romance').last, findsOneWidget);
+    expect(find.text('Fiction').last, findsOneWidget);
+    expect(find.text('Confessions').last, findsOneWidget);
+
+    // 4. Select "Romance"
+    await tester.tap(find.text('Romance').last);
     await tester.pumpAndSettle();
 
     // Description of Romance should now be shown
     expect(find.textContaining('Love, heartbreak, and emotional encounters'), findsOneWidget);
 
-    // 4. Tap on "Fiction" chip
-    await tester.tap(find.text('Fiction').first);
+    // 5. Select "Fiction"
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Fiction').last);
     await tester.pumpAndSettle();
 
     // Description of Fiction should now be shown
