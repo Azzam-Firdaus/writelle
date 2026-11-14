@@ -112,53 +112,17 @@ class _WrittleLikePillState extends State<WrittleLikePill>
     final inactiveColor = AppColors.textSecondaryColor(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final gradient = _liked
-        ? LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? [
-                    activeColor.withValues(alpha: 0.35),
-                    activeColor.withValues(alpha: 0.20),
-                  ]
-                : [
-                    const Color(0xFFFFECE5),
-                    const Color(0xFFFFDDD0),
-                  ],
-          )
-        : LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? [
-                    AppColors.softParchment.withValues(alpha: 0.12),
-                    AppColors.softParchment.withValues(alpha: 0.05),
-                  ]
-                : [
-                    AppColors.softParchment.withValues(alpha: 0.85),
-                    AppColors.softParchment.withValues(alpha: 0.45),
-                  ],
-          );
+    final bgColor = _liked
+        ? (isDark
+            ? activeColor.withValues(alpha: 0.20)
+            : const Color(0xFFFBF1EC))
+        : (isDark
+            ? AppColors.softParchment.withValues(alpha: 0.08)
+            : AppColors.softParchment.withValues(alpha: 0.65));
 
     final borderColor = _liked
-        ? activeColor.withValues(alpha: 0.50)
-        : AppColors.warmSand.withValues(alpha: isDark ? 0.3 : 0.6);
-
-    final shadows = _liked
-        ? [
-            BoxShadow(
-              color: activeColor.withValues(alpha: isDark ? 0.25 : 0.18),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ]
-        : [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-              blurRadius: 3,
-              offset: const Offset(0, 1),
-            ),
-          ];
+        ? activeColor.withValues(alpha: 0.40)
+        : AppColors.hairline;
 
     return ScaleTransition(
       scale: _scaleAnimation,
@@ -166,18 +130,17 @@ class _WrittleLikePillState extends State<WrittleLikePill>
         color: Colors.transparent,
         child: InkWell(
           onTap: widget.onTap != null ? _handleTap : null,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(6),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             padding: EdgeInsets.symmetric(
-              horizontal: widget.isCompact ? 9 : 12,
-              vertical: widget.isCompact ? 4.5 : 6,
+              horizontal: widget.isCompact ? 8 : 12,
+              vertical: widget.isCompact ? 4 : 6,
             ),
             decoration: BoxDecoration(
-              gradient: gradient,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: borderColor, width: 1.2),
-              boxShadow: shadows,
+              color: bgColor,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: borderColor, width: 0.9),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -195,7 +158,7 @@ class _WrittleLikePillState extends State<WrittleLikePill>
                   '$_count',
                   style: AppTypography.captionMeta.copyWith(
                     fontSize: widget.isCompact ? 11.5 : 12.5,
-                    fontWeight: _liked ? FontWeight.bold : FontWeight.w600,
+                    fontWeight: _liked ? FontWeight.bold : FontWeight.w500,
                     color: _liked ? activeColor : AppColors.textPrimaryColor(context),
                   ),
                 ),
@@ -291,53 +254,17 @@ class _WrittleBookmarkPillState extends State<WrittleBookmarkPill>
     final inactiveColor = AppColors.textSecondaryColor(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final gradient = _bookmarked
-        ? LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? [
-                    activeColor.withValues(alpha: 0.35),
-                    activeColor.withValues(alpha: 0.20),
-                  ]
-                : [
-                    const Color(0xFFFEF3C7),
-                    const Color(0xFFFDE68A),
-                  ],
-          )
-        : LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? [
-                    AppColors.softParchment.withValues(alpha: 0.12),
-                    AppColors.softParchment.withValues(alpha: 0.05),
-                  ]
-                : [
-                    AppColors.softParchment.withValues(alpha: 0.85),
-                    AppColors.softParchment.withValues(alpha: 0.45),
-                  ],
-          );
+    final bgColor = _bookmarked
+        ? (isDark
+            ? AppColors.canaryAccent.withValues(alpha: 0.22)
+            : AppColors.canaryYellow.withValues(alpha: 0.55))
+        : (isDark
+            ? AppColors.softParchment.withValues(alpha: 0.08)
+            : AppColors.softParchment.withValues(alpha: 0.65));
 
     final borderColor = _bookmarked
-        ? activeColor.withValues(alpha: 0.55)
-        : AppColors.warmSand.withValues(alpha: isDark ? 0.3 : 0.6);
-
-    final shadows = _bookmarked
-        ? [
-            BoxShadow(
-              color: activeColor.withValues(alpha: isDark ? 0.25 : 0.18),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ]
-        : [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-              blurRadius: 3,
-              offset: const Offset(0, 1),
-            ),
-          ];
+        ? (isDark ? AppColors.canaryAccent.withValues(alpha: 0.50) : AppColors.canaryAccent.withValues(alpha: 0.70))
+        : AppColors.hairline;
 
     return ScaleTransition(
       scale: _scaleAnimation,
@@ -345,18 +272,17 @@ class _WrittleBookmarkPillState extends State<WrittleBookmarkPill>
         color: Colors.transparent,
         child: InkWell(
           onTap: widget.onTap != null ? _handleTap : null,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(6),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             padding: EdgeInsets.symmetric(
               horizontal: widget.label != null ? 12 : (widget.isCompact ? 9 : 12),
-              vertical: widget.isCompact ? 4.5 : 6,
+              vertical: widget.isCompact ? 4 : 6,
             ),
             decoration: BoxDecoration(
-              gradient: gradient,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: borderColor, width: 1.2),
-              boxShadow: shadows,
+              color: bgColor,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: borderColor, width: 0.9),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

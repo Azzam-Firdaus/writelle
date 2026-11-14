@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 
-/// Pill-style editorial category chip with tactile paper styling.
+/// Architectural editorial category chip with crisp geometry.
 class CategoryChip extends StatelessWidget {
   final String label;
   final bool isSelected;
@@ -25,45 +25,43 @@ class CategoryChip extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(6),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
+            duration: const Duration(milliseconds: 180),
             curve: Curves.easeInOut,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             decoration: BoxDecoration(
               color: isSelected
-                  ? AppColors.burntSienna
-                  : (isDark ? const Color(0xFF261D17) : AppColors.softParchment),
-              borderRadius: BorderRadius.circular(22),
+                  ? AppColors.espresso
+                  : (isDark ? const Color(0xFF261D17) : AppColors.softParchment.withValues(alpha: 0.6)),
+              borderRadius: BorderRadius.circular(6),
               border: Border.all(
                 color: isSelected
-                    ? AppColors.burntSienna
-                    : (isDark ? AppColors.borderDark : const Color(0xFFE2D6C5)),
-                width: 1.2,
+                    ? AppColors.espresso
+                    : (isDark ? AppColors.borderDark : AppColors.hairline),
+                width: 1,
               ),
-              boxShadow: isSelected
-                  ? [
-                      BoxShadow(
-                        color: AppColors.burntSienna.withValues(alpha: 0.28),
-                        offset: const Offset(0, 2),
-                        blurRadius: 8,
-                      ),
-                    ]
-                  : null,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (isSelected) ...[
-                  const Icon(Icons.circle, size: 6, color: Colors.white),
+                  Container(
+                    width: 5,
+                    height: 5,
+                    decoration: const BoxDecoration(
+                      color: AppColors.burntSienna,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
                   const SizedBox(width: 6),
                 ],
                 Text(
                   label,
-                  style: AppTypography.uiBody.copyWith(
-                    fontSize: 12.5,
+                  style: AppTypography.uiBodyMedium.copyWith(
+                    fontSize: 12,
                     fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                    letterSpacing: isSelected ? 0.2 : 0,
+                    letterSpacing: 0.2,
                     color: isSelected
                         ? Colors.white
                         : (isDark ? AppColors.textPrimaryDark : AppColors.espresso),

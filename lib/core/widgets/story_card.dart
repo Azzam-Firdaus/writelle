@@ -116,11 +116,12 @@ class StoryCard extends StatelessWidget {
     final bool shouldDisplayBookmark = showActions && (showBookmark ?? (onBookmarkTap != null || onBookmarkToggle != null));
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 5.0),
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.5),
       child: WrittlePaperSurface(
         variant: PaperSurfaceVariant.white,
         padding: const EdgeInsets.all(14.0),
-        borderRadius: 14,
+        borderRadius: 6,
+        hasShadow: false,
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -169,27 +170,26 @@ class StoryCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
 
-                // Category Badge (always displayed on every story card)
+                // Category Badge (Editorial refined kicker badge)
                 if (story.categoryName.isNotEmpty)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                     decoration: BoxDecoration(
-                      color: AppColors.burntSienna.withValues(alpha: isDark ? 0.16 : 0.08),
-                      borderRadius: BorderRadius.circular(6),
+                      color: AppColors.burntSienna.withValues(alpha: isDark ? 0.14 : 0.07),
+                      borderRadius: BorderRadius.circular(4),
                       border: Border.all(
-                        color: AppColors.burntSienna.withValues(alpha: isDark ? 0.35 : 0.20),
-                        width: 1,
+                        color: AppColors.burntSienna.withValues(alpha: isDark ? 0.30 : 0.18),
+                        width: 0.8,
                       ),
                     ),
                     child: Text(
                       story.categoryName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.captionMeta.copyWith(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.burntSienna,
-                        letterSpacing: 0.2,
+                      style: AppTypography.kicker.copyWith(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
                       ),
                     ),
                   ),
@@ -248,7 +248,7 @@ class StoryCard extends StatelessWidget {
                 if (hasCover) ...[
                   const SizedBox(width: 14),
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(4),
                     child: SizedBox(
                       width: 74,
                       height: 74,
@@ -268,37 +268,24 @@ class StoryCard extends StatelessWidget {
             Row(
               children: [
                 // Reading Time Meta
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? AppColors.softParchment.withValues(alpha: 0.08)
-                        : AppColors.softParchment.withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: AppColors.warmSand.withValues(alpha: isDark ? 0.2 : 0.4),
-                      width: 1,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.schedule,
+                      size: 11.5,
+                      color: AppColors.textSecondaryColor(context),
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.schedule,
-                        size: 11,
+                    const SizedBox(width: 4),
+                    Text(
+                      readingTime,
+                      style: AppTypography.captionMeta.copyWith(
+                        fontSize: 11,
                         color: AppColors.textSecondaryColor(context),
+                        fontWeight: FontWeight.w500,
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        readingTime,
-                        style: AppTypography.captionMeta.copyWith(
-                          fontSize: 10.5,
-                          color: AppColors.textSecondaryColor(context),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 const SizedBox(width: 8),
                 const Spacer(),

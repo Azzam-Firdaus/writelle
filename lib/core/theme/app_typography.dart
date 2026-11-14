@@ -3,60 +3,63 @@ import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 
 /// Typography pairing for Writtle: Editorial Luxury Meets Organic Paper:
-/// - Editorial Serif (Lora) for literary headlines, display titles, pull quotes, and reading text.
+/// - Editorial Serif (Newsreader) for literary headlines, display titles, pull quotes, and reading text.
 /// - Crisp Sans (Inter) for interface elements, metadata, kickers, and buttons.
 abstract class AppTypography {
-  // --- Editorial Serif (Literary & Reading) ---
+  // --- Editorial Serif (Literary & Reading: Newsreader) ---
 
-  /// Hero Display for Editorial Features and Welcome Headers (32sp Bold)
-  static TextStyle heroDisplay = GoogleFonts.lora(
+  /// Hero Display for Editorial Features and Welcome Headers (32sp Bold Newsreader)
+  static TextStyle heroDisplay = GoogleFonts.newsreader(
     fontSize: 32,
     fontWeight: FontWeight.w700,
-    height: 1.20,
-    letterSpacing: -0.6,
+    height: 1.18,
+    letterSpacing: -0.5,
     color: AppColors.espresso,
   );
 
-  /// Display Title for Cover Stories and Major Sections (28sp Bold)
-  static TextStyle displayTitle = GoogleFonts.lora(
+  /// Display Title for Cover Stories and Major Sections (28sp Bold Newsreader)
+  static TextStyle displayTitle = GoogleFonts.newsreader(
     fontSize: 28,
     fontWeight: FontWeight.w700,
-    height: 1.25,
-    letterSpacing: -0.4,
-    color: AppColors.espresso,
-  );
-
-  /// Unified App Bar & Screen Header (22sp Bold)
-  static TextStyle pageHeader = GoogleFonts.lora(
-    fontSize: 22,
-    fontWeight: FontWeight.w700,
-    height: 1.25,
+    height: 1.22,
     letterSpacing: -0.3,
     color: AppColors.espresso,
   );
 
-  /// Editorial Story Heading for Cards and Detail Titles (20sp SemiBold)
-  static TextStyle storyHeading = GoogleFonts.lora(
-    fontSize: 20,
+  /// Unified App Bar & Screen Header (22sp SemiBold Newsreader)
+  static TextStyle pageHeader = GoogleFonts.newsreader(
+    fontSize: 22,
     fontWeight: FontWeight.w600,
-    height: 1.30,
+    height: 1.25,
+    letterSpacing: -0.2,
     color: AppColors.espresso,
   );
 
-  /// Story Body for Literary Reading with comfortable line height (17sp)
-  static TextStyle storyBody = GoogleFonts.lora(
-    fontSize: 17,
-    fontWeight: FontWeight.w400,
-    height: 1.70,
+  /// Editorial Story Heading for Cards and Detail Titles (21sp SemiBold Newsreader)
+  static TextStyle storyHeading = GoogleFonts.newsreader(
+    fontSize: 21,
+    fontWeight: FontWeight.w600,
+    height: 1.28,
+    letterSpacing: -0.2,
     color: AppColors.espresso,
   );
 
-  /// Pull quote for atmospheric quotes and highlights (18sp Italic)
-  static TextStyle pullQuote = GoogleFonts.lora(
+  /// Story Body for Literary Reading with generous line height (18sp Newsreader)
+  static TextStyle storyBody = GoogleFonts.newsreader(
     fontSize: 18,
+    fontWeight: FontWeight.w400,
+    height: 1.72,
+    letterSpacing: 0.1,
+    color: AppColors.espresso,
+  );
+
+  /// Pull quote for atmospheric quotes and highlights (19sp Italic Newsreader)
+  static TextStyle pullQuote = GoogleFonts.newsreader(
+    fontSize: 19,
     fontStyle: FontStyle.italic,
-    fontWeight: FontWeight.w500,
+    fontWeight: FontWeight.w400,
     height: 1.55,
+    letterSpacing: 0.15,
     color: AppColors.espresso,
   );
 

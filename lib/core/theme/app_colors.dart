@@ -2,39 +2,48 @@ import 'package:flutter/material.dart';
 
 /// Design tokens for Writtle: Editorial Luxury Meets Organic Paper.
 /// Palette:
-/// - Warm ivory: #FAF7F0
-/// - Soft parchment: #F0E8DB
-/// - Warm sand: #E5D4BE
-/// - Espresso: #261D17
-/// - Muted cocoa: #857467
-/// - Burnt sienna: #99572D
-/// - Deep olive accent: #72745B
-/// - White: #FFFFFF
+/// - Editorial Parchment: #FDFBF7
+/// - Soft parchment: #F4EFE6
+/// - Warm sand: #E8DCCB
+/// - Espresso: #241A14
+/// - Muted cocoa: #7D6B5E
+/// - Burnt sienna / Terracotta: #99572D
+/// - Canary yellow accent: #F6E69D / #E5C558
+/// - Deep olive accent: #6E7158
+/// - Pure White: #FFFFFF
 abstract class AppColors {
   // ==========================================
   // CORE EDITORIAL PALETTE TOKENS
   // ==========================================
 
-  /// Primary canvas background: warm ivory (#FAF7F0)
-  static const Color warmIvory = Color(0xFFFAF7F0);
+  /// Primary canvas background: editorial warm parchment (#FDFBF7)
+  static const Color warmIvory = Color(0xFFFDFBF7);
+  static const Color paperParchment = Color(0xFFFDFBF7);
 
-  /// Secondary paper surface: soft parchment (#F0E8DB)
-  static const Color softParchment = Color(0xFFF0E8DB);
+  /// Secondary paper surface: soft parchment (#F4EFE6)
+  static const Color softParchment = Color(0xFFF4EFE6);
 
-  /// Warm accent surface & ambient tone: warm sand (#E5D4BE)
-  static const Color warmSand = Color(0xFFE5D4BE);
+  /// Warm accent surface & ambient tone: warm sand (#E8DCCB)
+  static const Color warmSand = Color(0xFFE8DCCB);
 
-  /// Primary ink & dark feature sections: espresso (#261D17)
-  static const Color espresso = Color(0xFF261D17);
+  /// Primary ink & dark feature sections: deep espresso (#241A14)
+  static const Color espresso = Color(0xFF241A14);
 
-  /// Muted literary secondary text: muted cocoa (#857467)
-  static const Color mutedCocoa = Color(0xFF857467);
+  /// Muted literary secondary text: muted cocoa (#7D6B5E)
+  static const Color mutedCocoa = Color(0xFF7D6B5E);
 
-  /// Primary brand & interactive accent: burnt sienna (#99572D)
+  /// Primary brand & interactive accent: burnt sienna / terracotta (#99572D)
   static const Color burntSienna = Color(0xFF99572D);
 
-  /// Secondary literary & botanical accent: deep olive (#72745B)
-  static const Color deepOlive = Color(0xFF72745B);
+  /// Secondary literary & botanical accent: deep olive (#6E7158)
+  static const Color deepOlive = Color(0xFF6E7158);
+
+  /// Subtle Canary Yellow: Literary bookmark ribbon & reading highlight (#F6E69D)
+  static const Color canaryYellow = Color(0xFFF6E69D);
+  static const Color canaryAccent = Color(0xFFE5C558);
+
+  /// Hairline editorial divider rule: (#EFE8DE)
+  static const Color hairline = Color(0xFFEFE8DE);
 
   /// Pure crisp white reading surface: white (#FFFFFF)
   static const Color pureWhite = Color(0xFFFFFFFF);
@@ -43,7 +52,7 @@ abstract class AppColors {
   // LIGHT PALETTE (Editorial Luxury Sanctuary)
   // ==========================================
 
-  static const Color backgroundLight = warmIvory;
+  static const Color backgroundLight = paperParchment;
   static const Color surfaceLight = pureWhite;
   static const Color surfaceWarmLight = softParchment;
   static const Color surfaceSandLight = warmSand;
@@ -51,10 +60,11 @@ abstract class AppColors {
   static const Color textSecondaryLight = mutedCocoa;
   static const Color textTertiaryLight = Color(0xFFAFA397);
   static const Color borderLight = Color(0xFFE5DCD0);
-  static const Color borderSubtleLight = Color(0xFFEFE8DE);
+  static const Color borderSubtleLight = hairline;
   static const Color accentPrimaryLight = burntSienna;
   static const Color accentSubtleLight = Color(0xFFC07A4A);
   static const Color accentOliveLight = deepOlive;
+  static const Color accentCanaryLight = canaryAccent;
 
   // ==========================================
   // DARK PALETTE (Sanctuary Nocturnal Espresso)

@@ -571,7 +571,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                             ),
                             const SizedBox(height: 14),
 
-                            // Edit Sanctuary Identity Pill Button
+                            // Edit Sanctuary Identity Button
                             OutlinedButton.icon(
                               onPressed: () => _openEditProfile(profile),
                               icon: const Icon(Icons.edit_outlined, size: 14, color: AppColors.burntSienna),
@@ -584,10 +584,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                                 ),
                               ),
                               style: OutlinedButton.styleFrom(
-                                side: BorderSide(color: AppColors.burntSienna.withValues(alpha: 0.4)),
+                                side: BorderSide(color: AppColors.burntSienna.withValues(alpha: 0.35)),
                                 backgroundColor: AppColors.pureWhite.withValues(alpha: 0.6),
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
                               ),
                             ),
                             const SizedBox(height: 16),
@@ -597,8 +597,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
                               decoration: BoxDecoration(
                                 color: AppColors.pureWhite.withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: AppColors.softParchment),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: AppColors.hairline),
                               ),
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceAround,

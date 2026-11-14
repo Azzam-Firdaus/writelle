@@ -48,6 +48,12 @@
       "sourceType": "github",
       "skillPath": "skills/flutter-reducing-app-size/SKILL.md",
       "computedHash": "c5729f4601d16f305e5baa44ea670b0802bf0606db487c2b04bdf655debe3d94"
+    },
+    "impeccable": {
+      "source": "pbakaus/impeccable",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "computedHash": "c33b2d46e00adf2896eed068c35ad5b4fb0b71e1c54232987a7dfdd1d10d5ce5"
     }
   }
 }

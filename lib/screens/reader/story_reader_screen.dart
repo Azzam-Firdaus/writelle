@@ -664,23 +664,25 @@ class _StoryReaderScreenState extends ConsumerState<StoryReaderScreen> {
   Widget _buildTopicChip(BuildContext context, String topic, {bool isSelected = false}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
       decoration: BoxDecoration(
         color: isSelected
-            ? AppColors.burntSienna.withValues(alpha: isDark ? 0.25 : 0.12)
-            : (isDark ? AppColors.softParchment.withValues(alpha: 0.08) : AppColors.softParchment.withValues(alpha: 0.7)),
-        borderRadius: BorderRadius.circular(18),
+            ? AppColors.burntSienna.withValues(alpha: isDark ? 0.20 : 0.08)
+            : (isDark ? AppColors.softParchment.withValues(alpha: 0.08) : AppColors.softParchment.withValues(alpha: 0.5)),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(
           color: isSelected
-              ? AppColors.burntSienna.withValues(alpha: 0.5)
-              : AppColors.warmSand.withValues(alpha: isDark ? 0.25 : 0.5),
+              ? AppColors.burntSienna.withValues(alpha: 0.35)
+              : AppColors.hairline,
+          width: 0.9,
         ),
       ),
       child: Text(
         topic,
-        style: AppTypography.captionMeta.copyWith(
-          fontSize: 11.5,
-          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+        style: AppTypography.kicker.copyWith(
+          fontSize: 10,
+          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+          letterSpacing: 0.9,
           color: isSelected ? AppColors.burntSienna : AppColors.textSecondaryColor(context),
         ),
       ),
@@ -736,28 +738,19 @@ class _FollowAuthorPillState extends ConsumerState<_FollowAuthorPill> {
                 if (mounted) setState(() => _isLoading = false);
               }
             },
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(4),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
         decoration: BoxDecoration(
           color: isFollowing
               ? (isDark ? AppColors.softParchment.withValues(alpha: 0.12) : AppColors.softParchment)
               : AppColors.espresso,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(
-            color: isFollowing ? AppColors.warmSand : AppColors.espresso,
-            width: 1.2,
+            color: isFollowing ? AppColors.hairline : AppColors.espresso,
+            width: 1,
           ),
-          boxShadow: isFollowing
-              ? null
-              : [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.18),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1.5),
-                  ),
-                ],
         ),
         child: _isLoading
             ? const SizedBox(

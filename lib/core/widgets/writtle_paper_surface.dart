@@ -35,9 +35,9 @@ class WrittlePaperSurface extends StatelessWidget {
     this.variant = PaperSurfaceVariant.white,
     this.padding,
     this.margin,
-    this.borderRadius = 14.0,
+    this.borderRadius = 8.0,
     this.onTap,
-    this.hasShadow = true,
+    this.hasShadow = false,
     this.customBorder,
   });
 
@@ -52,31 +52,26 @@ class WrittlePaperSurface extends StatelessWidget {
     switch (variant) {
       case PaperSurfaceVariant.white:
         backgroundColor = isDark ? AppColors.surfaceDark : AppColors.pureWhite;
-        borderColor = isDark ? AppColors.borderDark : AppColors.borderLight;
+        borderColor = isDark ? AppColors.borderDark : AppColors.hairline;
         if (hasShadow && !isDark) {
           shadows = [
             BoxShadow(
-              color: AppColors.espresso.withValues(alpha: 0.04),
-              offset: const Offset(0, 4),
-              blurRadius: 16,
-            ),
-            BoxShadow(
-              color: AppColors.warmSand.withValues(alpha: 0.25),
+              color: AppColors.espresso.withValues(alpha: 0.03),
               offset: const Offset(0, 1),
-              blurRadius: 4,
+              blurRadius: 3,
             ),
           ];
         }
 
       case PaperSurfaceVariant.parchment:
         backgroundColor = isDark ? const Color(0xFF221A15) : AppColors.softParchment;
-        borderColor = isDark ? AppColors.borderDark : const Color(0xFFE2D7C8);
+        borderColor = isDark ? AppColors.borderDark : AppColors.hairline;
         if (hasShadow && !isDark) {
           shadows = [
             BoxShadow(
-              color: AppColors.espresso.withValues(alpha: 0.03),
-              offset: const Offset(0, 3),
-              blurRadius: 12,
+              color: AppColors.espresso.withValues(alpha: 0.02),
+              offset: const Offset(0, 1),
+              blurRadius: 3,
             ),
           ];
         }

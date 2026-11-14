@@ -108,44 +108,44 @@ class _WrittleAmbientPainter extends CustomPainter {
     switch (variant) {
       case AmbientVariant.home:
         return const [
-          AppColors.warmIvory,
-          Color(0xFFF6F0E6),
-          AppColors.softParchment,
+          AppColors.paperParchment,
+          Color(0xFFFAF7F1),
+          Color(0xFFF6F1E8),
         ];
       case AmbientVariant.explore:
         return const [
-          Color(0xFFF9F6EE),
-          AppColors.warmIvory,
-          Color(0xFFF2EADC),
+          AppColors.paperParchment,
+          Color(0xFFFAF6F0),
+          Color(0xFFF4ECE0),
         ];
       case AmbientVariant.editor:
         return const [
-          Color(0xFFFCFAF4),
-          AppColors.warmIvory,
-          Color(0xFFF8F4EC),
+          AppColors.paperParchment,
+          Color(0xFFFCFAF5),
+          Color(0xFFF7F3EB),
         ];
       case AmbientVariant.profile:
         return const [
-          Color(0xFFF6EFE5),
-          AppColors.warmIvory,
-          Color(0xFFEFE6D7),
+          AppColors.paperParchment,
+          Color(0xFFFAF5EE),
+          Color(0xFFF3ECE0),
         ];
       case AmbientVariant.auth:
         return const [
-          AppColors.warmIvory,
-          Color(0xFFF3ECE0),
-          Color(0xFFEADFCF),
+          AppColors.paperParchment,
+          Color(0xFFF7F0E6),
+          Color(0xFFEFE6D7),
         ];
       case AmbientVariant.keepsakes:
         return const [
-          Color(0xFFF7F2E8),
-          AppColors.warmIvory,
-          Color(0xFFEFE6D8),
+          AppColors.paperParchment,
+          Color(0xFFFDF9EE), // Subtle canary paper warmth
+          Color(0xFFF5EEDB),
         ];
       case AmbientVariant.reader:
         return const [
-          Color(0xFFFAF7F0),
-          Color(0xFFF8F4EB),
+          AppColors.paperParchment,
+          Color(0xFFFAF7F2),
         ];
     }
   }
