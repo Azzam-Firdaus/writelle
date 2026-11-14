@@ -379,18 +379,76 @@ class AdminRepository {
     }
 
     try {
-      var filterBuilder = client
-          .from('reports')
-          .select('*, stories:story_id(id, title, content, status, is_anonymous, user_id, profiles:user_id(pen_name))');
+      List<dynamic> responseList = [];
+      try {
+        var filterBuilder = client
+            .from('reports')
+            .select('*, stories:story_id(id, title, content, status, is_anonymous, user_id)');
 
-      if (statusFilter != null && statusFilter != 'all') {
-        filterBuilder = filterBuilder.eq('status', statusFilter);
+        if (statusFilter != null && statusFilter != 'all') {
+          filterBuilder = filterBuilder.eq('status', statusFilter);
+        }
+
+        final response = await filterBuilder.order('created_at', ascending: false);
+        responseList = response as List;
+      } catch (storiesJoinErr) {
+        debugPrint('[AdminRepository.getReports] Stories join notice: $storiesJoinErr, fallback to direct select');
+        var fallbackBuilder = client
+            .from('reports')
+            .select('*');
+
+        if (statusFilter != null && statusFilter != 'all') {
+          fallbackBuilder = fallbackBuilder.eq('status', statusFilter);
+        }
+
+        final response = await fallbackBuilder.order('created_at', ascending: false);
+        responseList = response as List;
       }
 
-      final response = await filterBuilder.order('created_at', ascending: false);
-      final reports = (response as List)
-          .map((item) => AdminReportModel.fromMap(item as Map<String, dynamic>))
-          .toList();
+      // Resolve author pen names from profiles for non-anonymous reported stories
+      final nonAnonUserIds = <String>{};
+      for (final item in responseList) {
+        final m = item as Map<String, dynamic>;
+        if (m['stories'] != null && m['stories'] is Map) {
+          final s = m['stories'] as Map<String, dynamic>;
+          if ((s['is_anonymous'] as bool? ?? true) == false && s['user_id'] != null) {
+            nonAnonUserIds.add(s['user_id'] as String);
+          }
+        }
+      }
+
+      final penNames = <String, String>{};
+      if (nonAnonUserIds.isNotEmpty) {
+        try {
+          final profilesRes = await client
+              .from('profiles')
+              .select('id, pen_name')
+              .inFilter('id', nonAnonUserIds.toList());
+          for (final p in profilesRes as List) {
+            final m = p as Map<String, dynamic>;
+            final id = m['id'] as String?;
+            if (id != null && m['pen_name'] != null) {
+              penNames[id] = m['pen_name'] as String;
+            }
+          }
+        } catch (_) {}
+      }
+
+      final reports = <AdminReportModel>[];
+      for (final item in responseList) {
+        final map = item as Map<String, dynamic>;
+        final report = AdminReportModel.fromMap(map);
+        // Inject pen_name if resolved
+        if (!report.isStoryAnonymous && map['stories'] != null && map['stories'] is Map) {
+          final s = map['stories'] as Map<String, dynamic>;
+          final uid = s['user_id'] as String?;
+          if (uid != null && penNames.containsKey(uid)) {
+            reports.add(report.copyWith(storyAuthor: penNames[uid]));
+            continue;
+          }
+        }
+        reports.add(report);
+      }
 
       return reports;
     } catch (e) {
@@ -704,39 +762,103 @@ class AdminRepository {
     unawaited(purgeExpiredDeletedStories());
 
     try {
-      var filterBuilder = client
-          .from('stories')
-          .select('*, categories:category_id(name, slug), profiles:user_id(pen_name, avatar_url)');
+      List<dynamic> responseList = [];
+      try {
+        var filterBuilder = client
+            .from('stories')
+            .select('*, categories:category_id(name, slug)');
 
-      if (statusFilter == 'deleted') {
-        filterBuilder = filterBuilder.not('deleted_at', 'is', null);
-      } else {
-        filterBuilder = filterBuilder.isFilter('deleted_at', null);
+        if (statusFilter == 'deleted') {
+          filterBuilder = filterBuilder.not('deleted_at', 'is', null);
+        } else {
+          filterBuilder = filterBuilder.isFilter('deleted_at', null);
 
-        if (statusFilter != null && statusFilter != 'all') {
-          filterBuilder = filterBuilder.eq('status', statusFilter);
+          if (statusFilter != null && statusFilter != 'all') {
+            filterBuilder = filterBuilder.eq('status', statusFilter);
+          }
+        }
+
+        if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+          filterBuilder = filterBuilder.ilike('title', '%${searchQuery.trim()}%');
+        }
+
+        final res = statusFilter == 'deleted'
+            ? await filterBuilder.order('deleted_at', ascending: false)
+            : await filterBuilder.order('created_at', ascending: false);
+        responseList = res as List;
+      } catch (catJoinErr) {
+        debugPrint('[AdminRepository.getAllStoriesAdmin] Category join notice: $catJoinErr, falling back to direct select');
+        var fallbackBuilder = client
+            .from('stories')
+            .select('*');
+
+        if (statusFilter == 'deleted') {
+          fallbackBuilder = fallbackBuilder.not('deleted_at', 'is', null);
+        } else {
+          fallbackBuilder = fallbackBuilder.isFilter('deleted_at', null);
+
+          if (statusFilter != null && statusFilter != 'all') {
+            fallbackBuilder = fallbackBuilder.eq('status', statusFilter);
+          }
+        }
+
+        if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+          fallbackBuilder = fallbackBuilder.ilike('title', '%${searchQuery.trim()}%');
+        }
+
+        final res = statusFilter == 'deleted'
+            ? await fallbackBuilder.order('deleted_at', ascending: false)
+            : await fallbackBuilder.order('created_at', ascending: false);
+        responseList = res as List;
+      }
+
+      // 1. Resolve author profiles for non-anonymous stories
+      final nonAnonUserIds = responseList
+          .where((item) => (item['is_anonymous'] as bool? ?? true) == false)
+          .map((item) => item['user_id'] as String?)
+          .where((uid) => uid != null && uid.isNotEmpty)
+          .cast<String>()
+          .toSet()
+          .toList();
+
+      final penNames = <String, String>{};
+      final avatars = <String, String>{};
+
+      if (nonAnonUserIds.isNotEmpty) {
+        try {
+          final profilesRes = await client
+              .from('profiles')
+              .select('id, pen_name, avatar_url')
+              .inFilter('id', nonAnonUserIds);
+          for (final p in profilesRes as List) {
+            final m = p as Map<String, dynamic>;
+            final id = m['id'] as String?;
+            if (id != null) {
+              if (m['pen_name'] != null) penNames[id] = m['pen_name'] as String;
+              if (m['avatar_url'] != null) avatars[id] = m['avatar_url'] as String;
+            }
+          }
+        } catch (profileErr) {
+          debugPrint('[AdminRepository.getAllStoriesAdmin] Profile lookup notice: $profileErr');
         }
       }
 
-      if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-        filterBuilder = filterBuilder.ilike('title', '%${searchQuery.trim()}%');
-      }
-
-      final response = statusFilter == 'deleted'
-          ? await filterBuilder.order('deleted_at', ascending: false)
-          : await filterBuilder.order('created_at', ascending: false);
+      // 2. Resolve category names from categories cache
+      final categories = await getCategories();
+      final catMap = {for (final c in categories) c.id: c};
 
       final stories = <StoryModel>[];
 
-      for (final item in response as List) {
+      for (final item in responseList) {
         final map = item as Map<String, dynamic>;
         final isAnon = map['is_anonymous'] as bool? ?? true;
+        final authorId = map['user_id'] as String?;
 
         String authorName = 'Anonymous Scribe';
         String? authorAvatar;
-        if (!isAnon && map['profiles'] != null && map['profiles'] is Map) {
-          authorName = map['profiles']['pen_name'] as String? ?? 'Veiled Author';
-          authorAvatar = map['profiles']['avatar_url'] as String?;
+        if (!isAnon && authorId != null) {
+          authorName = penNames[authorId] ?? 'Veiled Author';
+          authorAvatar = avatars[authorId];
         }
 
         String catName = 'General';
@@ -744,12 +866,18 @@ class AdminRepository {
         if (map['categories'] != null && map['categories'] is Map) {
           catName = map['categories']['name'] as String? ?? 'General';
           catSlug = map['categories']['slug'] as String? ?? 'general';
+        } else if (map['category_id'] != null) {
+          final matched = catMap[map['category_id'] as String];
+          if (matched != null) {
+            catName = matched.name;
+            catSlug = matched.slug;
+          }
         }
 
         stories.add(
           StoryModel(
             id: map['id'] as String,
-            userId: map['user_id'] as String?,
+            userId: authorId,
             categoryId: map['category_id'] as String? ?? '',
             categoryName: catName,
             categorySlug: catSlug,
@@ -762,6 +890,8 @@ class AdminRepository {
             publishedAt: map['published_at'] != null ? DateTime.tryParse(map['published_at'] as String) : null,
             createdAt: map['created_at'] != null ? DateTime.tryParse(map['created_at'] as String) ?? DateTime.now() : DateTime.now(),
             deletedAt: map['deleted_at'] != null ? DateTime.tryParse(map['deleted_at'] as String) : null,
+            deletedByCurator: map['deleted_by_curator'] as bool? ?? false,
+            status: map['status'] as String? ?? 'published',
             viewsCount: (map['views_count'] as num?)?.toInt() ?? 0,
             likesCount: (map['likes_count'] as num?)?.toInt() ?? 0,
           ),
