@@ -164,6 +164,302 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     );
   }
 
+  Widget _buildSettingsSectionHeader(BuildContext context, String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+      child: Text(
+        title,
+        style: AppTypography.kicker.copyWith(
+          fontSize: 10,
+          letterSpacing: 1.2,
+          color: AppColors.mutedCocoa,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  void _showAboutAndLegalSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (legalCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    height: 4,
+                    width: 36,
+                    decoration: BoxDecoration(
+                      color: AppColors.hairline,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                  child: Text(
+                    'About & Legal Guidelines',
+                    style: AppTypography.storyHeading.copyWith(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimaryColor(context),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+                  child: Text(
+                    'Writelle v1.0.0 • Sanctuary of Words',
+                    style: AppTypography.captionMeta.copyWith(
+                      color: AppColors.textSecondaryColor(context),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.info_outline, color: AppColors.burntSienna),
+                  title: const Text('About Writelle'),
+                  subtitle: const Text('Platform ethos, version, and copyright', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.mutedCocoa),
+                  onTap: () {
+                    Navigator.of(legalCtx).pop();
+                    showAboutDialog(
+                      context: context,
+                      applicationName: 'Writelle',
+                      applicationVersion: '1.0.0',
+                      applicationIcon: const WritelleLogo(height: 48, width: 48),
+                      applicationLegalese: 'A tranquil sanctuary for stories, expressions, and honest thoughts.',
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.privacy_tip_outlined, color: AppColors.burntSienna),
+                  title: const Text('Privacy Policy'),
+                  subtitle: const Text('Review data handling, retention & user rights', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.mutedCocoa),
+                  onTap: () {
+                    Navigator.of(legalCtx).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.description_outlined, color: AppColors.burntSienna),
+                  title: const Text('Terms of Service'),
+                  subtitle: const Text('Community guidelines & zero-tolerance EULA', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.mutedCocoa),
+                  onTap: () {
+                    Navigator.of(legalCtx).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const TermsOfServiceScreen()),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showAccountDeletionSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (delCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    height: 4,
+                    width: 36,
+                    decoration: BoxDecoration(
+                      color: AppColors.hairline,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.delete_forever_outlined, color: AppColors.error, size: 24),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Account Deletion & Closure',
+                        style: AppTypography.storyHeading.copyWith(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'This action permanently closes your sanctuary account and deletes all your authored stories, drafts, bookmarks, likes, followers, and profile identity.',
+                  style: AppTypography.uiBody.copyWith(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: AppColors.textSecondaryColor(context),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.error.withValues(alpha: 0.2)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.warning_amber_rounded, size: 16, color: AppColors.error),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'In compliance with Google Play User Data policies, this action is permanent and cannot be undone. Data is erased immediately from production.',
+                          style: AppTypography.captionMeta.copyWith(
+                            fontSize: 11.5,
+                            color: AppColors.error,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(delCtx).pop(),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          side: const BorderSide(color: AppColors.hairline),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                        ),
+                        child: const Text('Cancel & Keep'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.error,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                        ),
+                        onPressed: () {
+                          Navigator.of(delCtx).pop();
+                          _executeDeleteAccount();
+                        },
+                        child: const Text('Delete Account'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _executeDeleteAccount() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: AppColors.surface(context),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 24),
+            SizedBox(width: 8),
+            Expanded(child: Text('Final Confirmation')),
+          ],
+        ),
+        content: const Text(
+          'Are you absolutely certain you wish to erase your account permanently? This step cannot be recalled.',
+          style: TextStyle(height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(c).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(c).pop(true),
+            child: const Text('Yes, Erase Permanently'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        await ref.read(authRepositoryProvider).deleteAccount();
+        ref.invalidate(currentUserProfileProvider);
+        ref.invalidate(myPublishedStoriesProvider);
+        ref.invalidate(myDraftStoriesProvider);
+        ref.invalidate(bookmarkedStoriesProvider);
+        ref.invalidate(feedStoriesProvider);
+
+        messenger.showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.burntSienna,
+            content: Text('Your Writelle account and data have been permanently erased.'),
+          ),
+        );
+      } catch (err) {
+        messenger.showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text('Failed to complete account deletion: $err'),
+          ),
+        );
+      }
+    }
+  }
+
   void _showSettingsBottomSheet(UserProfileModel? profile) {
     showModalBottomSheet(
       context: context,
@@ -178,20 +474,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  height: 4,
-                  width: 36,
-                  decoration: BoxDecoration(
-                    color: AppColors.borderLight,
-                    borderRadius: BorderRadius.circular(2),
+                Center(
+                  child: Container(
+                    height: 4,
+                    width: 36,
+                    decoration: BoxDecoration(
+                      color: AppColors.hairline,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
+
+                // SECTION 1: ACCOUNT & IDENTITY
+                _buildSettingsSectionHeader(context, 'ACCOUNT & IDENTITY'),
                 ListTile(
                   leading: const Icon(Icons.edit_outlined, color: AppColors.burntSienna),
                   title: const Text('Edit Identity & Portrait'),
                   subtitle: const Text('Customize avatar, pen name, and bio', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.mutedCocoa),
                   onTap: () {
                     Navigator.of(bottomCtx).pop();
                     _openEditProfile(profile);
@@ -201,91 +504,80 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                   leading: const Icon(Icons.lock_outline, color: AppColors.mutedCocoa),
                   title: const Text('Change Password'),
                   subtitle: const Text('Update account password securely', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.mutedCocoa),
                   onTap: () {
                     Navigator.of(bottomCtx).pop();
                     EditProfileScreen.showChangePasswordModal(context, ref);
                   },
                 ),
-                if (profile?.isAdmin == true)
-                  ListTile(
-                    leading: const Icon(Icons.admin_panel_settings, color: AppColors.burntSienna),
-                    title: Row(
-                      children: [
-                        const Text('Curator Chamber (Admin CMS)'),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.burntSienna.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: const Text(
-                            'ADMIN',
-                            style: TextStyle(
-                              color: AppColors.burntSienna,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
+
+                // SECTION 2: CURATION & PLATFORM (Curators/Admins Only)
+                if (profile?.isAdmin == true || profile?.isSuperAdmin == true) ...[
+                  const Divider(),
+                  _buildSettingsSectionHeader(context, 'CURATION & PLATFORM'),
+                  if (profile?.isAdmin == true)
+                    ListTile(
+                      leading: const Icon(Icons.admin_panel_settings, color: AppColors.burntSienna),
+                      title: Row(
+                        children: [
+                          const Text('Curator Chamber (Admin CMS)'),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.burntSienna.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'ADMIN',
+                              style: TextStyle(
+                                color: AppColors.burntSienna,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                      subtitle: const Text('Platform moderation & management', style: TextStyle(fontSize: 12)),
+                      trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.mutedCocoa),
+                      onTap: () {
+                        Navigator.of(bottomCtx).pop();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const AdminCmsScreen()),
+                        );
+                      },
                     ),
-                    subtitle: const Text('Platform moderation & management', style: TextStyle(fontSize: 12)),
-                    onTap: () {
-                      Navigator.of(bottomCtx).pop();
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const AdminCmsScreen()),
-                      );
-                    },
-                  ),
-                if (profile?.isSuperAdmin == true)
-                  ListTile(
-                    leading: const Icon(Icons.edit_note, color: AppColors.burntSienna),
-                    title: const Text('Edit The Writelle Ethos'),
-                    subtitle: const Text('Customize homepage quotes & philosophical subtext', style: TextStyle(fontSize: 12)),
-                    onTap: () {
-                      Navigator.of(bottomCtx).pop();
-                      WrittleEditEthosSheet.show(context);
-                    },
-                  ),
-                ListTile(
-                  leading: const Icon(Icons.info_outline, color: AppColors.mutedCocoa),
-                  title: const Text('About Writelle'),
-                  subtitle: const Text('v1.0.0 • Sanctuary of Words', style: TextStyle(fontSize: 12)),
-                  onTap: () {
-                    Navigator.of(bottomCtx).pop();
-                    showAboutDialog(
-                      context: context,
-                      applicationName: 'Writelle',
-                      applicationVersion: '1.0.0',
-                      applicationIcon: const WritelleLogo(height: 48, width: 48),
-                      applicationLegalese: 'A tranquil sanctuary for stories, expressions, and honest thoughts.',
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.privacy_tip_outlined, color: AppColors.mutedCocoa),
-                  title: const Text('Privacy Policy'),
-                  subtitle: const Text('Review data handling & your rights', style: TextStyle(fontSize: 12)),
-                  onTap: () {
-                    Navigator.of(bottomCtx).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.description_outlined, color: AppColors.mutedCocoa),
-                  title: const Text('Terms of Service'),
-                  subtitle: const Text('Community guidelines & zero-tolerance EULA', style: TextStyle(fontSize: 12)),
-                  onTap: () {
-                    Navigator.of(bottomCtx).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const TermsOfServiceScreen()),
-                    );
-                  },
-                ),
+                  if (profile?.isSuperAdmin == true)
+                    ListTile(
+                      leading: const Icon(Icons.edit_note, color: AppColors.burntSienna),
+                      title: const Text('Edit The Writelle Ethos'),
+                      subtitle: const Text('Customize homepage quotes & philosophical subtext', style: TextStyle(fontSize: 12)),
+                      trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.mutedCocoa),
+                      onTap: () {
+                        Navigator.of(bottomCtx).pop();
+                        WrittleEditEthosSheet.show(context);
+                      },
+                    ),
+                ],
+
+                // SECTION 3: INFORMATION & LEGAL (Merged 3-in-1 Menu)
                 const Divider(),
+                _buildSettingsSectionHeader(context, 'INFORMATION & GUIDELINES'),
+                ListTile(
+                  leading: const Icon(Icons.auto_stories_outlined, color: AppColors.mutedCocoa),
+                  title: const Text('About & Legal Guidelines'),
+                  subtitle: const Text('About Writelle, Privacy Policy & Terms of Service', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.mutedCocoa),
+                  onTap: () {
+                    Navigator.of(bottomCtx).pop();
+                    _showAboutAndLegalSheet();
+                  },
+                ),
+
+                // SECTION 4: SESSION & ACCOUNT DANGER ZONE
+                const Divider(),
+                _buildSettingsSectionHeader(context, 'SESSION & ACCOUNT'),
                 ListTile(
                   leading: const Icon(Icons.logout, color: AppColors.mutedCocoa),
                   title: const Text('Depart from Sanctuary (Sign Out)'),
@@ -322,88 +614,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.delete_forever_outlined, color: AppColors.error),
+                  leading: const Icon(Icons.shield_outlined, color: AppColors.error),
                   title: const Text(
-                    'Delete Sanctuary Account',
-                    style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold),
+                    'Account Closure & Deletion',
+                    style: TextStyle(color: AppColors.error, fontWeight: FontWeight.w600),
                   ),
                   subtitle: const Text(
                     'Permanently delete account and all authored tales',
                     style: TextStyle(fontSize: 12, color: AppColors.error),
                   ),
-                  onTap: () async {
+                  trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.error),
+                  onTap: () {
                     Navigator.of(bottomCtx).pop();
-                    final messenger = ScaffoldMessenger.of(context);
-                    final confirmed = await showDialog<bool>(
-                      context: context,
-                      builder: (c) => AlertDialog(
-                        backgroundColor: AppColors.surface(context),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        title: const Row(
-                          children: [
-                            Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 24),
-                            SizedBox(width: 8),
-                            Expanded(child: Text('Delete Account Permanently?')),
-                          ],
-                        ),
-                        content: const SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'This action is irreversible. All your authored scrolls, drafts, bookmarks, likes, followers, and profile identity will be permanently erased from the sanctuary.',
-                                style: TextStyle(height: 1.4),
-                              ),
-                              SizedBox(height: 12),
-                              Text(
-                                'In compliance with Google Play User Data policies, your data cannot be recovered once confirmed.',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.error),
-                              ),
-                            ],
-                          ),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.of(c).pop(false),
-                            child: const Text('Keep My Account'),
-                          ),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.error,
-                              foregroundColor: Colors.white,
-                            ),
-                            onPressed: () => Navigator.of(c).pop(true),
-                            child: const Text('Delete Permanently'),
-                          ),
-                        ],
-                      ),
-                    );
-
-                    if (confirmed == true) {
-                      try {
-                        await ref.read(authRepositoryProvider).deleteAccount();
-                        ref.invalidate(currentUserProfileProvider);
-                        ref.invalidate(myPublishedStoriesProvider);
-                        ref.invalidate(myDraftStoriesProvider);
-                        ref.invalidate(bookmarkedStoriesProvider);
-                        ref.invalidate(feedStoriesProvider);
-
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            backgroundColor: AppColors.burntSienna,
-                            content: Text('Your Writelle account and data have been permanently erased.'),
-                          ),
-                        );
-                      } catch (err) {
-                        messenger.showSnackBar(
-                          SnackBar(
-                            backgroundColor: AppColors.error,
-                            content: Text('Failed to complete account deletion: $err'),
-                          ),
-                        );
-                      }
-                    }
+                    _showAccountDeletionSheet();
                   },
                 ),
               ],
