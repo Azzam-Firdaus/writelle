@@ -146,7 +146,24 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
   }
 
   Future<void> _handleCropCover() async {
-    final sourcePath = _originalCoverPath ?? _localCoverPath;
+    String? sourcePath = _originalCoverPath ?? _localCoverPath;
+    if (sourcePath == null && _coverUrl != null && !kIsWeb) {
+      if (_coverUrl!.startsWith('http://') || _coverUrl!.startsWith('https://')) {
+        try {
+          final client = HttpClient();
+          final request = await client.getUrl(Uri.parse(_coverUrl!));
+          final response = await request.close();
+          final bytes = await consolidateHttpClientResponseBytes(response);
+          final tempFile = File('${Directory.systemTemp.path}/writtle_cover_src_${DateTime.now().millisecondsSinceEpoch}.jpg');
+          await tempFile.writeAsBytes(bytes);
+          sourcePath = tempFile.path;
+          _originalCoverPath = sourcePath;
+        } catch (_) {}
+      } else {
+        sourcePath = _coverUrl;
+      }
+    }
+
     if (sourcePath == null || kIsWeb) return;
 
     final cropped = await WrittleImageCropper.crop(
@@ -187,7 +204,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (bottomCtx) {
-        final hasSource = (_originalCoverPath != null || _localCoverPath != null) && !kIsWeb;
+        final hasSource = (_originalCoverPath != null || _localCoverPath != null || _coverUrl != null) && !kIsWeb;
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -682,22 +699,46 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
               (_coverUrl != null && _coverUrl!.isNotEmpty)) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: _localCoverPath != null && !kIsWeb
-                    ? Image.file(
-                        File(_localCoverPath!),
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => StoryCoverImage(
-                          coverUrl: _coverUrl,
-                          fit: BoxFit.cover,
-                        ),
-                      )
-                    : StoryCoverImage(
-                        coverUrl: _coverUrl ?? _localCoverPath,
-                        fit: BoxFit.cover,
+              child: _isCropped
+                  ? AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: _localCoverPath != null && !kIsWeb
+                          ? Image.file(
+                              File(_localCoverPath!),
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) => StoryCoverImage(
+                                coverUrl: _coverUrl,
+                                fit: BoxFit.cover,
+                              ),
+                            )
+                          : StoryCoverImage(
+                              coverUrl: _coverUrl ?? _localCoverPath,
+                              fit: BoxFit.cover,
+                            ),
+                    )
+                  : Container(
+                      width: double.infinity,
+                      constraints: const BoxConstraints(maxHeight: 460),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceWarmColor(context),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.borderColor(context)),
                       ),
-              ),
+                      child: _localCoverPath != null && !kIsWeb
+                          ? Image.file(
+                              File(_localCoverPath!),
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stackTrace) => StoryCoverImage(
+                                coverUrl: _coverUrl,
+                                fit: BoxFit.contain,
+                              ),
+                            )
+                          : StoryCoverImage(
+                              coverUrl: _coverUrl ?? _localCoverPath,
+                              fit: BoxFit.contain,
+                            ),
+                    ),
             ),
             const SizedBox(height: 20),
           ],
@@ -1021,35 +1062,49 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
   Widget _buildCoverSection() {
     if ((_localCoverPath != null && _localCoverPath!.isNotEmpty) ||
         (_coverUrl != null && _coverUrl!.isNotEmpty)) {
+      final coverWidget = _localCoverPath != null && !kIsWeb
+          ? Image.file(
+              File(_localCoverPath!),
+              fit: _isCropped ? BoxFit.cover : BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) => StoryCoverImage(
+                coverUrl: _coverUrl,
+                fit: _isCropped ? BoxFit.cover : BoxFit.contain,
+              ),
+            )
+          : StoryCoverImage(
+              coverUrl: _coverUrl ?? _localCoverPath,
+              fit: _isCropped ? BoxFit.cover : BoxFit.contain,
+            );
+
       return Stack(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: _localCoverPath != null && !kIsWeb
-                  ? Image.file(
-                      File(_localCoverPath!),
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => StoryCoverImage(
-                        coverUrl: _coverUrl,
-                        fit: BoxFit.cover,
-                      ),
-                    )
-                  : StoryCoverImage(
-                      coverUrl: _coverUrl ?? _localCoverPath,
-                      fit: BoxFit.cover,
+            borderRadius: BorderRadius.circular(8),
+            child: _isCropped
+                ? AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: coverWidget,
+                  )
+                : Container(
+                    width: double.infinity,
+                    constraints: const BoxConstraints(maxHeight: 500),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceWarmColor(context),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.borderColor(context)),
                     ),
-            ),
+                    child: coverWidget,
+                  ),
           ),
-          // Top-left status badge: ORIGINAL IMAGE vs 16:9 CROPPED
+          // Top-left status badge: ORIGINAL (FULL) vs 16:9 CROPPED
           Positioned(
             top: 8,
             left: 8,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.65),
+                color: Colors.black.withValues(alpha: 0.68),
                 borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: Colors.white24, width: 0.8),
               ),
@@ -1057,13 +1112,13 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    _isCropped ? Icons.crop_16_9 : Icons.image_outlined,
+                    _isCropped ? Icons.crop_16_9 : Icons.photo_size_select_actual_outlined,
                     size: 11,
                     color: Colors.white,
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    _isCropped ? '16:9 CROPPED' : 'ORIGINAL IMAGE',
+                    _isCropped ? '16:9 CROPPED' : 'GAMBAR ASLI (FULL)',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 9.5,
@@ -1080,7 +1135,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.black45,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Center(
                   child: Column(
@@ -1104,13 +1159,13 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Crop / Re-frame Cover Button
-                if ((_originalCoverPath != null || _localCoverPath != null) && !kIsWeb) ...[
+                if (!kIsWeb) ...[
                   InkWell(
                     onTap: _handleCropCover,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
+                        color: Colors.black.withValues(alpha: 0.68),
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(color: Colors.white24, width: 0.8),
                       ),
@@ -1120,7 +1175,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                           const Icon(Icons.crop, size: 13, color: Colors.white),
                           const SizedBox(width: 4),
                           Text(
-                            _isCropped ? 'Re-crop (16:9)' : 'Crop (16:9)',
+                            _isCropped ? 'Re-crop (16:9)' : 'Crop ke 16:9',
                             style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
                           ),
                         ],
@@ -1135,7 +1190,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.65),
+                      color: Colors.black.withValues(alpha: 0.68),
                       borderRadius: BorderRadius.circular(4),
                       border: Border.all(color: Colors.white24, width: 0.8),
                     ),

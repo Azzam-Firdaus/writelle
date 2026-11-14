@@ -584,15 +584,21 @@ class _StoryReaderScreenState extends ConsumerState<StoryReaderScreen> {
               ),
               const SizedBox(height: 16),
 
-              // 5. Cover Image (Rounded 16:9 hero image below author)
+              // 5. Cover Image (Rounded hero image below author, full image without forcing 16:9 crop)
               if (hasCover) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(14),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
+                  child: Container(
+                    width: double.infinity,
+                    constraints: const BoxConstraints(maxHeight: 520),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceWarmColor(context),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     child: StoryCoverImage(
                       coverUrl: _story.coverUrl,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
                     ),
                   ),
