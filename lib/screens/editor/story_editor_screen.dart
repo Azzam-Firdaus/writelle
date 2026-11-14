@@ -41,6 +41,8 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
   String? _selectedCategoryId;
   String? _coverUrl;
   String? _localCoverPath;
+  String? _originalCoverPath;
+  bool _isCropped = false;
   bool _isUploadingCover = false;
   bool _showRealName = false;
   bool _isSavingDraft = false;
@@ -76,6 +78,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       _selectedCategoryId = s.categoryId;
       _coverUrl = s.coverUrl ?? CoverCache.get(s.id);
       _localCoverPath = (_coverUrl != null && !_coverUrl!.startsWith('http')) ? _coverUrl : null;
+      _originalCoverPath = _localCoverPath;
       _showRealName = !s.isAnonymous;
     }
   }
@@ -97,32 +100,25 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
     try {
       final pickedFile = await picker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 85,
+        maxWidth: 1800,
+        maxHeight: 1800,
+        imageQuality: 88,
       );
 
       if (pickedFile == null) return;
 
-      // Fitur Crop: Sesuaikan framing gambar sampul ke rasio 16:9
-      XFile uploadTarget = pickedFile;
-      if (!kIsWeb && mounted) {
-        final cropped = await WrittleImageCropper.crop(context, imageFile: File(pickedFile.path));
-        if (cropped != null) {
-          uploadTarget = XFile(cropped.path);
-        }
-      }
-
-      // 1. Instant local preview
+      // Gunakan gambar asli secara langsung tanpa langsung memaksa crop
       setState(() {
-        _localCoverPath = uploadTarget.path;
-        _coverUrl = uploadTarget.path;
+        _originalCoverPath = pickedFile.path;
+        _localCoverPath = pickedFile.path;
+        _coverUrl = pickedFile.path;
+        _isCropped = false;
         _isUploadingCover = true;
       });
 
-      // 2. Background upload to Supabase Storage
+      // Background upload gambar asli ke Supabase Storage
       final repo = ref.read(storyRepositoryProvider);
-      final uploadedUrl = await repo.uploadCoverImage(uploadTarget);
+      final uploadedUrl = await repo.uploadCoverImage(pickedFile);
 
       if (mounted) {
         setState(() {
@@ -130,7 +126,10 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
           _isUploadingCover = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Story cover uploaded successfully!')),
+          const SnackBar(
+            content: Text('Gambar asli sampul terpasang! Anda bisa klik "Crop" untuk menyesuaikan rasio 16:9.'),
+            duration: Duration(seconds: 4),
+          ),
         );
       }
     } catch (e) {
@@ -146,6 +145,40 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
     }
   }
 
+  Future<void> _handleCropCover() async {
+    final sourcePath = _originalCoverPath ?? _localCoverPath;
+    if (sourcePath == null || kIsWeb) return;
+
+    final cropped = await WrittleImageCropper.crop(
+      context,
+      imageFile: File(sourcePath),
+    );
+
+    if (cropped != null && mounted) {
+      setState(() {
+        _localCoverPath = cropped.path;
+        _coverUrl = cropped.path;
+        _isCropped = true;
+        _isUploadingCover = true;
+      });
+      try {
+        final repo = ref.read(storyRepositoryProvider);
+        final uploadedUrl = await repo.uploadCoverImage(XFile(cropped.path));
+        if (mounted) {
+          setState(() {
+            _coverUrl = uploadedUrl;
+            _isUploadingCover = false;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Sampul berhasil di-crop ke rasio 16:9!')),
+          );
+        }
+      } catch (e) {
+        if (mounted) setState(() => _isUploadingCover = false);
+      }
+    }
+  }
+
   void _showCoverActionsModal() {
     showModalBottomSheet(
       context: context,
@@ -154,6 +187,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (bottomCtx) {
+        final hasSource = (_originalCoverPath != null || _localCoverPath != null) && !kIsWeb;
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -167,43 +201,49 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              if (_localCoverPath != null && !kIsWeb)
+              if (hasSource)
                 ListTile(
                   leading: const Icon(Icons.crop, color: AppColors.burntSienna),
-                  title: const Text('Crop / Re-frame Cover (16:9)'),
+                  title: Text(_isCropped ? 'Re-crop / Sesuaikan Ulang (16:9)' : 'Crop Sampul ke Rasio 16:9'),
+                  subtitle: const Text('Geser & perbesar framing sesuai rasio standar'),
+                  onTap: () {
+                    Navigator.of(bottomCtx).pop();
+                    _handleCropCover();
+                  },
+                ),
+              if (_isCropped && _originalCoverPath != null && !kIsWeb)
+                ListTile(
+                  leading: const Icon(Icons.restore, color: AppColors.burntSienna),
+                  title: const Text('Kembalikan ke Gambar Asli (Uncropped)'),
+                  subtitle: const Text('Gunakan kembali foto asli tanpa potongan'),
                   onTap: () async {
                     Navigator.of(bottomCtx).pop();
-                    final cropped = await WrittleImageCropper.crop(
-                      context,
-                      imageFile: File(_localCoverPath!),
-                    );
-                    if (cropped != null && mounted) {
-                      setState(() {
-                        _localCoverPath = cropped.path;
-                        _coverUrl = cropped.path;
-                        _isUploadingCover = true;
-                      });
-                      try {
-                        final repo = ref.read(storyRepositoryProvider);
-                        final uploadedUrl = await repo.uploadCoverImage(XFile(cropped.path));
-                        if (mounted) {
-                          setState(() {
-                            _coverUrl = uploadedUrl;
-                            _isUploadingCover = false;
-                          });
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Cover cropped & updated!')),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) setState(() => _isUploadingCover = false);
+                    setState(() {
+                      _localCoverPath = _originalCoverPath;
+                      _coverUrl = _originalCoverPath;
+                      _isCropped = false;
+                      _isUploadingCover = true;
+                    });
+                    try {
+                      final repo = ref.read(storyRepositoryProvider);
+                      final uploadedUrl = await repo.uploadCoverImage(XFile(_originalCoverPath!));
+                      if (mounted) {
+                        setState(() {
+                          _coverUrl = uploadedUrl;
+                          _isUploadingCover = false;
+                        });
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Kembali ke gambar asli sampul!')),
+                        );
                       }
+                    } catch (_) {
+                      if (mounted) setState(() => _isUploadingCover = false);
                     }
                   },
                 ),
               ListTile(
                 leading: const Icon(Icons.photo_library_outlined, color: AppColors.burntSienna),
-                title: const Text('Choose Another Photo from Gallery'),
+                title: const Text('Pilih Foto Lain dari Galeri'),
                 onTap: () {
                   Navigator.of(bottomCtx).pop();
                   _pickAndUploadCoverFromGallery();
@@ -211,12 +251,14 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.delete_outline, color: AppColors.error),
-                title: const Text('Remove Story Cover', style: TextStyle(color: AppColors.error)),
+                title: const Text('Hapus Sampul Cerita', style: TextStyle(color: AppColors.error)),
                 onTap: () {
                   Navigator.of(bottomCtx).pop();
                   setState(() {
                     _coverUrl = null;
                     _localCoverPath = null;
+                    _originalCoverPath = null;
+                    _isCropped = false;
                   });
                 },
               ),
@@ -982,7 +1024,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       return Stack(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(6),
             child: AspectRatio(
               aspectRatio: 16 / 9,
               child: _localCoverPath != null && !kIsWeb
@@ -1000,12 +1042,45 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                     ),
             ),
           ),
+          // Top-left status badge: ORIGINAL IMAGE vs 16:9 CROPPED
+          Positioned(
+            top: 8,
+            left: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: Colors.white24, width: 0.8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _isCropped ? Icons.crop_16_9 : Icons.image_outlined,
+                    size: 11,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    _isCropped ? '16:9 CROPPED' : 'ORIGINAL IMAGE',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           if (_isUploadingCover)
             Positioned.fill(
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.black45,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Center(
                   child: Column(
@@ -1029,45 +1104,25 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Crop / Re-frame Cover Button
-                if (_localCoverPath != null && !kIsWeb) ...[
+                if ((_originalCoverPath != null || _localCoverPath != null) && !kIsWeb) ...[
                   InkWell(
-                    onTap: () async {
-                      final cropped = await WrittleImageCropper.crop(
-                        context,
-                        imageFile: File(_localCoverPath!),
-                      );
-                      if (cropped != null && mounted) {
-                        setState(() {
-                          _localCoverPath = cropped.path;
-                          _coverUrl = cropped.path;
-                          _isUploadingCover = true;
-                        });
-                        try {
-                          final repo = ref.read(storyRepositoryProvider);
-                          final uploadedUrl = await repo.uploadCoverImage(XFile(cropped.path));
-                          if (mounted) {
-                            setState(() {
-                              _coverUrl = uploadedUrl;
-                              _isUploadingCover = false;
-                            });
-                          }
-                        } catch (_) {
-                          if (mounted) setState(() => _isUploadingCover = false);
-                        }
-                      }
-                    },
+                    onTap: _handleCropCover,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: Colors.white24, width: 0.8),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.crop, size: 14, color: Colors.white),
-                          SizedBox(width: 4),
-                          Text('Crop', style: TextStyle(color: Colors.white, fontSize: 11)),
+                          const Icon(Icons.crop, size: 13, color: Colors.white),
+                          const SizedBox(width: 4),
+                          Text(
+                            _isCropped ? 'Re-crop (16:9)' : 'Crop (16:9)',
+                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
                         ],
                       ),
                     ),
@@ -1081,14 +1136,15 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: Colors.white24, width: 0.8),
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.photo_camera, size: 14, color: Colors.white),
+                        Icon(Icons.more_horiz, size: 14, color: Colors.white),
                         SizedBox(width: 4),
-                        Text('Ubah', style: TextStyle(color: Colors.white, fontSize: 11)),
+                        Text('Pilihan', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),
