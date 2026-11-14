@@ -179,6 +179,111 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     );
   }
 
+  void _showCustomAboutDialog(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: AppColors.surface(context),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: AppColors.hairline),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.softParchment.withValues(alpha: 0.08) : AppColors.softParchment,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.hairline),
+              ),
+              child: const WritelleLogo(height: 48, width: 48),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Writelle',
+              style: AppTypography.displayTitle.copyWith(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimaryColor(context),
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              'SANCTUARY OF WORDS • v1.0.0',
+              style: AppTypography.kicker.copyWith(
+                fontSize: 10,
+                letterSpacing: 1.2,
+                color: AppColors.burntSienna,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.softParchment.withValues(alpha: 0.06) : AppColors.softParchment.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: AppColors.hairline),
+              ),
+              child: Text(
+                'A tranquil sanctuary for stories, personal reflections, and honest literature. Designed for reading with stillness and crafting words without noise.',
+                textAlign: TextAlign.center,
+                style: AppTypography.uiBody.copyWith(
+                  fontSize: 12.5,
+                  height: 1.5,
+                  color: AppColors.textSecondaryColor(context),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Crafted with quiet devotion • 2026',
+              style: AppTypography.captionMeta.copyWith(
+                fontSize: 11,
+                color: AppColors.mutedCocoa,
+              ),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () {
+                showLicensePage(
+                  context: context,
+                  applicationName: 'Writelle',
+                  applicationVersion: '1.0.0',
+                  applicationIcon: const WritelleLogo(height: 40, width: 40),
+                  applicationLegalese: 'A tranquil sanctuary for stories, expressions, and honest thoughts.',
+                );
+              },
+              child: Text(
+                'Third-Party Open Source Licenses',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondaryColor(context).withValues(alpha: 0.8),
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.burntSienna,
+                textStyle: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              child: const Text('Close'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showAboutAndLegalSheet() {
     showModalBottomSheet(
       context: context,
@@ -234,13 +339,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                   trailing: const Icon(Icons.chevron_right, size: 18, color: AppColors.mutedCocoa),
                   onTap: () {
                     Navigator.of(legalCtx).pop();
-                    showAboutDialog(
-                      context: context,
-                      applicationName: 'Writelle',
-                      applicationVersion: '1.0.0',
-                      applicationIcon: const WritelleLogo(height: 48, width: 48),
-                      applicationLegalese: 'A tranquil sanctuary for stories, expressions, and honest thoughts.',
-                    );
+                    _showCustomAboutDialog(context);
                   },
                 ),
                 ListTile(
