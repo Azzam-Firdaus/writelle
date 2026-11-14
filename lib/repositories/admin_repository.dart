@@ -383,7 +383,7 @@ class AdminRepository {
       try {
         var filterBuilder = client
             .from('reports')
-            .select('*, stories:story_id(id, title, content, status, is_anonymous, user_id)');
+            .select('*, stories:story_id(id, title, content, status, is_anonymous, user_id, deleted_at, deleted_by_curator)');
 
         if (statusFilter != null && statusFilter != 'all') {
           filterBuilder = filterBuilder.eq('status', statusFilter);
@@ -566,6 +566,16 @@ class AdminRepository {
       }
     }
 
+    // Update local reports cache
+    for (int i = 0; i < _localReports.length; i++) {
+      if (_localReports[i].storyId == storyId) {
+        _localReports[i] = _localReports[i].copyWith(
+          storyDeletedAt: DateTime.now(),
+          storyDeletedByCurator: true,
+        );
+      }
+    }
+
     final client = _supabase;
     if (client != null) {
       try {
@@ -619,6 +629,16 @@ class AdminRepository {
         _localStories[i] = _localStories[i].copyWith(
           clearDeletedAt: true,
           deletedByCurator: false,
+        );
+      }
+    }
+
+    // Update local reports cache
+    for (int i = 0; i < _localReports.length; i++) {
+      if (_localReports[i].storyId == storyId) {
+        _localReports[i] = _localReports[i].copyWith(
+          clearStoryDeletedAt: true,
+          storyDeletedByCurator: false,
         );
       }
     }

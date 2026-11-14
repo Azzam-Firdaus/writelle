@@ -586,7 +586,18 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
       }
 
       messenger.showSnackBar(
-        SnackBar(content: Text('Story "${report.storyTitle}" moved to 14-day retention trash.')),
+        SnackBar(
+          content: Text('Story "${report.storyTitle}" moved to 14-day retention trash.'),
+          action: SnackBarAction(
+            label: 'View in Trash',
+            textColor: Colors.amber,
+            onPressed: () {
+              setState(() => _storyStatusFilter = 'deleted');
+              _loadStories();
+              _tabController.animateTo(2);
+            },
+          ),
+        ),
       );
 
       _loadStories(silent: true);
@@ -794,55 +805,102 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
     }
   }
 
-  void _showStoryContentPreview(String title, String? content, String author) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surfaceLight,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.7,
-        maxChildSize: 0.95,
-        minChildSize: 0.4,
-        expand: false,
-        builder: (_, scrollCtrl) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          child: ListView(
-            controller: scrollCtrl,
-            children: [
-              Center(
-                child: Container(
-                  height: 4,
-                  width: 36,
-                  decoration: BoxDecoration(
-                    color: AppColors.borderLight,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                style: AppTypography.storyHeading.copyWith(fontSize: 20),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Penned by $author',
-                style: AppTypography.captionMeta.copyWith(color: AppColors.accentPrimary),
-              ),
-              const Divider(height: 24),
-              SelectableText(
-                content ?? 'No content preview available.',
-                style: AppTypography.storyBody.copyWith(fontSize: 15, height: 1.7),
-              ),
-              const SizedBox(height: 32),
-            ],
-          ),
-        ),
-      ),
+  Future<void> _openStoryReader({
+    required String storyId,
+    required String fallbackTitle,
+    String? fallbackContent,
+    String? fallbackAuthor,
+    String? fallbackStatus,
+    bool isAnonymous = false,
+  }) async {
+    StoryModel? targetStory;
+
+    // 1. Look in loaded _stories list first
+    try {
+      targetStory = _stories.firstWhere((s) => s.id == storyId);
+    } catch (_) {}
+
+    // 2. If not found or content is empty, fetch fresh story directly from Supabase
+    if (targetStory == null || targetStory.content.isEmpty) {
+      try {
+        final client = Supabase.instance.client;
+        final res = await client
+            .from('stories')
+            .select('*, categories:category_id(name, slug)')
+            .eq('id', storyId)
+            .maybeSingle();
+
+        if (res != null) {
+          final isAnon = res['is_anonymous'] as bool? ?? isAnonymous;
+          String author = fallbackAuthor ?? 'Anonymous Scribe';
+
+          if (!isAnon && res['user_id'] != null) {
+            try {
+              final pRes = await client
+                  .from('profiles')
+                  .select('pen_name')
+                  .eq('id', res['user_id'])
+                  .maybeSingle();
+              if (pRes != null && pRes['pen_name'] != null) {
+                author = pRes['pen_name'] as String;
+              }
+            } catch (_) {}
+          }
+
+          String catName = 'General';
+          String catSlug = 'general';
+          if (res['categories'] != null && res['categories'] is Map) {
+            catName = res['categories']['name'] as String? ?? 'General';
+            catSlug = res['categories']['slug'] as String? ?? 'general';
+          }
+
+          targetStory = StoryModel(
+            id: res['id'] as String,
+            userId: res['user_id'] as String?,
+            categoryId: res['category_id'] as String? ?? '',
+            categoryName: catName,
+            categorySlug: catSlug,
+            title: res['title'] as String? ?? fallbackTitle,
+            content: res['content'] as String? ?? fallbackContent ?? '',
+            isAnonymous: isAnon,
+            authorName: isAnon ? 'Anonymous Scribe' : author,
+            coverUrl: res['cover_url'] as String?,
+            createdAt: res['created_at'] != null ? DateTime.tryParse(res['created_at'] as String) ?? DateTime.now() : DateTime.now(),
+            deletedAt: res['deleted_at'] != null ? DateTime.tryParse(res['deleted_at'] as String) : null,
+            deletedByCurator: res['deleted_by_curator'] as bool? ?? false,
+            status: res['status'] as String? ?? fallbackStatus ?? 'published',
+            viewsCount: (res['views_count'] as num?)?.toInt() ?? 0,
+            likesCount: (res['likes_count'] as num?)?.toInt() ?? 0,
+          );
+        }
+      } catch (e) {
+        debugPrint('[AdminCMS] Story fetch for reader notice: $e');
+      }
+    }
+
+    // 3. Fallback construct if offline or mock
+    targetStory ??= StoryModel(
+      id: storyId,
+      categoryId: '',
+      categoryName: 'General',
+      categorySlug: 'general',
+      title: fallbackTitle,
+      content: (fallbackContent != null && fallbackContent.trim().isNotEmpty)
+          ? fallbackContent
+          : 'This scroll is held in sanctuary. The author has not yet appended additional prose.',
+      isAnonymous: isAnonymous,
+      authorName: fallbackAuthor ?? 'Anonymous Scribe',
+      createdAt: DateTime.now(),
+      status: fallbackStatus ?? 'published',
     );
+
+    if (mounted) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => StoryReaderScreen(story: targetStory!),
+        ),
+      );
+    }
   }
 
   @override
@@ -1267,6 +1325,40 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
                   setState(() => _reportStatusFilter = v);
                   _loadReports();
                 }),
+                const SizedBox(width: 12),
+                InkWell(
+                  onTap: () {
+                    setState(() => _storyStatusFilter = 'deleted');
+                    _loadStories();
+                    _tabController.animateTo(2);
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.error.withValues(alpha: 0.25)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.delete_outline, size: 13, color: AppColors.error),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Trash Chamber (${_stats?.deletedStories ?? 0})',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.error,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_forward_ios, size: 9, color: AppColors.error),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1370,24 +1462,55 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: report.status == 'pending'
-                      ? AppColors.error.withValues(alpha: 0.1)
-                      : (report.status == 'reviewed' ? AppColors.success.withValues(alpha: 0.1) : AppColors.surfaceWarm),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  report.status.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: report.status == 'pending'
-                        ? AppColors.error
-                        : (report.status == 'reviewed' ? AppColors.success : AppColors.textSecondary),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (report.isStoryDeleted) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.delete_outline, size: 10, color: AppColors.error),
+                          SizedBox(width: 3),
+                          Text(
+                            'TRASH (14D)',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.error,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: report.status == 'pending'
+                          ? AppColors.error.withValues(alpha: 0.1)
+                          : (report.status == 'reviewed' ? AppColors.success.withValues(alpha: 0.1) : AppColors.surfaceWarm),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      report.status.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: report.status == 'pending'
+                            ? AppColors.error
+                            : (report.status == 'reviewed' ? AppColors.success : AppColors.textSecondary),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
@@ -1447,10 +1570,13 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
                     icon: const Icon(Icons.auto_stories_outlined, size: 14, color: AppColors.textPrimary),
                     label: const Text('Read Tale', style: TextStyle(fontSize: 12, color: AppColors.textPrimary)),
                     onPressed: () {
-                      _showStoryContentPreview(
-                        report.storyTitle,
-                        report.storyContent,
-                        report.storyAuthor ?? 'Veiled Author',
+                      _openStoryReader(
+                        storyId: report.storyId,
+                        fallbackTitle: report.storyTitle,
+                        fallbackContent: report.storyContent,
+                        fallbackAuthor: report.storyAuthor,
+                        fallbackStatus: report.storyStatus,
+                        isAnonymous: report.isStoryAnonymous,
                       );
                     },
                   ),
@@ -1482,64 +1608,115 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
               ),
               const SizedBox(height: 10),
 
-              // Tier 2: Moderation & Admin Direct Story Deletion
-              Row(
-                children: [
-                  // Shield / Unveil Tale
-                  Expanded(
-                    flex: 3,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isStoryModerated ? AppColors.success : AppColors.burntSienna,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                      icon: Icon(
-                        isStoryModerated ? Icons.lock_open_outlined : Icons.shield_outlined,
-                        size: 15,
-                      ),
-                      label: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          isStoryModerated ? 'Unveil Tale' : 'Shield & Moderate',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              // Tier 2: Moderation & Admin Direct Story Deletion / Trash Recovery
+              if (report.isStoryDeleted)
+                Row(
+                  children: [
+                    // Restore to Sanctuary
+                    Expanded(
+                      flex: 3,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.success,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                         ),
-                      ),
-                      onPressed: () => _handleModerateStory(
-                        report.storyId,
-                        unmoderate: isStoryModerated,
-                        storyTitle: report.storyTitle,
+                        icon: const Icon(Icons.restore_outlined, size: 15),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Restore to Sanctuary',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        onPressed: () => _handleRestoreStory(report.storyId, report.storyTitle),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
+                    const SizedBox(width: 8),
 
-                  // Admin Direct Story Deletion
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.error,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    // Admin Permanent Deletion
+                    Expanded(
+                      flex: 2,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.error,
+                          side: const BorderSide(color: AppColors.error),
+                          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        icon: const Icon(Icons.delete_forever_outlined, size: 15),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Purge Forever',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        onPressed: () => _handlePermanentDeleteStory(report.storyId, report.storyTitle),
                       ),
-                      icon: const Icon(Icons.delete_outline, size: 15),
-                      label: const FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'Delete Story',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    // Shield / Unveil Tale
+                    Expanded(
+                      flex: 3,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isStoryModerated ? AppColors.success : AppColors.burntSienna,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        icon: Icon(
+                          isStoryModerated ? Icons.lock_open_outlined : Icons.shield_outlined,
+                          size: 15,
+                        ),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            isStoryModerated ? 'Unveil Tale' : 'Shield & Moderate',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        onPressed: () => _handleModerateStory(
+                          report.storyId,
+                          unmoderate: isStoryModerated,
+                          storyTitle: report.storyTitle,
                         ),
                       ),
-                      onPressed: () => _handleAdminDeleteReportedStory(report),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 8),
+
+                    // Admin Direct Story Deletion
+                    Expanded(
+                      flex: 2,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.error,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        icon: const Icon(Icons.delete_outline, size: 15),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Delete Story',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        onPressed: () => _handleAdminDeleteReportedStory(report),
+                      ),
+                    ),
+                  ],
+                ),
             ],
           ),
         ],

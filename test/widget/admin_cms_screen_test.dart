@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:writtle/screens/admin/admin_cms_screen.dart';
+import 'package:writtle/screens/reader/story_reader_screen.dart';
 
 void main() {
   testWidgets('AdminCmsScreen renders header, 6 tabs, and dashboard metrics', (tester) async {
@@ -208,5 +209,69 @@ void main() {
 
     // Verify SnackBar appears
     expect(find.text('Realm "Mystic Reveries" forged into existence.'), findsOneWidget);
+  });
+
+  testWidgets('Moderation Chamber shows Read Tale, Trash Chamber, and Trash actions upon deletion', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: AdminCmsScreen(),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // 1. Navigate to Moderation tab
+    await tester.tap(find.text('Moderation'));
+    await tester.pumpAndSettle();
+
+    // 2. Check Trash Chamber shortcut button in Moderation header
+    expect(find.textContaining('Trash Chamber'), findsOneWidget);
+
+    // 3. Find Read Tale button in Moderation card and tap it
+    expect(find.widgetWithText(OutlinedButton, 'Read Tale'), findsWidgets);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Read Tale').first);
+    await tester.pumpAndSettle();
+
+    // StoryReaderScreen should be pushed (shows full reader chamber)
+    expect(find.byType(StoryReaderScreen), findsOneWidget);
+
+    // Pop back to Admin CMS
+    final NavigatorState navigator = tester.state(find.byType(Navigator).first);
+    navigator.pop();
+    await tester.pumpAndSettle();
+
+    // 4. Test Deleting a story from Moderation card
+    expect(find.widgetWithText(ElevatedButton, 'Delete Story'), findsWidgets);
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Delete Story').first);
+    await tester.pumpAndSettle();
+
+    // Confirm dialog appears
+    expect(find.text('Move to Trash (14d)'), findsWidgets);
+    await tester.tap(find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.widgetWithText(ElevatedButton, 'Move to Trash (14d)'),
+    ));
+    await tester.pumpAndSettle();
+
+    // Verify SnackBar with 'View in Trash' action
+    expect(find.text('View in Trash'), findsOneWidget);
+
+    // Switch to 'Reviewed' or 'All Reports' filter to see the trashed report card
+    await tester.tap(find.text('Reviewed'));
+    await tester.pumpAndSettle();
+
+    // The card should now have 'TRASH (14D)' badge and 'Restore to Sanctuary' button
+    expect(find.text('TRASH (14D)'), findsWidgets);
+    expect(find.text('Restore to Sanctuary'), findsWidgets);
+    expect(find.text('Purge Forever'), findsWidgets);
   });
 }

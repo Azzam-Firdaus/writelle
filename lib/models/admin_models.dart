@@ -67,6 +67,10 @@ class AdminReportModel {
   final String? storyStatus; // 'published' | 'moderated' | 'draft'
   final String? storyAuthor;
   final bool isStoryAnonymous;
+  final DateTime? storyDeletedAt;
+  final bool storyDeletedByCurator;
+
+  bool get isStoryDeleted => storyDeletedAt != null;
 
   const AdminReportModel({
     required this.id,
@@ -81,6 +85,8 @@ class AdminReportModel {
     this.storyStatus,
     this.storyAuthor,
     this.isStoryAnonymous = false,
+    this.storyDeletedAt,
+    this.storyDeletedByCurator = false,
   });
 
   factory AdminReportModel.fromMap(Map<String, dynamic> map) {
@@ -89,6 +95,8 @@ class AdminReportModel {
     String? sStatus;
     String? sAuthor;
     bool isAnon = true;
+    DateTime? sDeletedAt;
+    bool sDeletedByCurator = false;
 
     if (map['stories'] != null && map['stories'] is Map) {
       final s = map['stories'] as Map<String, dynamic>;
@@ -96,6 +104,10 @@ class AdminReportModel {
       content = s['content'] as String?;
       sStatus = s['status'] as String?;
       isAnon = s['is_anonymous'] as bool? ?? true;
+      if (s['deleted_at'] != null) {
+        sDeletedAt = DateTime.tryParse(s['deleted_at'] as String);
+      }
+      sDeletedByCurator = s['deleted_by_curator'] as bool? ?? false;
 
       if (!isAnon && s['profiles'] != null && s['profiles'] is Map) {
         sAuthor = s['profiles']['pen_name'] as String?;
@@ -117,6 +129,8 @@ class AdminReportModel {
       storyStatus: sStatus,
       storyAuthor: isAnon ? 'Anonymous Scribe' : (sAuthor ?? 'Veiled Author'),
       isStoryAnonymous: isAnon,
+      storyDeletedAt: sDeletedAt,
+      storyDeletedByCurator: sDeletedByCurator,
     );
   }
 
@@ -133,6 +147,9 @@ class AdminReportModel {
     String? storyStatus,
     String? storyAuthor,
     bool? isStoryAnonymous,
+    DateTime? storyDeletedAt,
+    bool clearStoryDeletedAt = false,
+    bool? storyDeletedByCurator,
   }) {
     return AdminReportModel(
       id: id ?? this.id,
@@ -147,6 +164,8 @@ class AdminReportModel {
       storyStatus: storyStatus ?? this.storyStatus,
       storyAuthor: storyAuthor ?? this.storyAuthor,
       isStoryAnonymous: isStoryAnonymous ?? this.isStoryAnonymous,
+      storyDeletedAt: clearStoryDeletedAt ? null : (storyDeletedAt ?? this.storyDeletedAt),
+      storyDeletedByCurator: storyDeletedByCurator ?? this.storyDeletedByCurator,
     );
   }
 }
