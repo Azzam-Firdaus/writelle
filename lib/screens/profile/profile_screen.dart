@@ -58,8 +58,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
 
   void _startHeartbeat() {
     _heartbeatTimer?.cancel();
-    // 3-second heartbeat ensures real-time parity even across firewalls or unstable WebSockets
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    // 15-second heartbeat ensures resilient background parity without battery or network churn
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) {
         if (_tabController.index == 0) {
           ref.invalidate(myPublishedStoriesProvider);

@@ -157,9 +157,9 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
             }
           });
 
-      // 2. Periodic Heartbeat Fallback (Every 3 seconds for fast, seamless sync)
+      // 2. Periodic Heartbeat Fallback (Every 15 seconds for resilient background sync)
       _heartbeatTimer?.cancel();
-      _heartbeatTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         if (mounted) {
           _loadStats(silent: true);
           if (_tabController.index == 1) {

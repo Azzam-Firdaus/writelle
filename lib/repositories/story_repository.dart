@@ -456,6 +456,7 @@ class StoryRepository {
               .update({
                 'deleted_at': DateTime.now().toUtc().toIso8601String(),
                 'deleted_by_curator': true,
+                'status': 'archived',
                 'updated_at': DateTime.now().toUtc().toIso8601String(),
               })
               .eq('id', storyId);
@@ -468,6 +469,7 @@ class StoryRepository {
               .update({
                 'deleted_at': DateTime.now().toUtc().toIso8601String(),
                 'deleted_by_curator': false,
+                'status': 'archived',
                 'updated_at': DateTime.now().toUtc().toIso8601String(),
               })
               .eq('id', storyId)
@@ -478,6 +480,7 @@ class StoryRepository {
               .from('stories')
               .update({
                 'deleted_at': DateTime.now().toUtc().toIso8601String(),
+                'status': 'archived',
                 'updated_at': DateTime.now().toUtc().toIso8601String(),
               })
               .eq('id', storyId)
@@ -554,6 +557,7 @@ class StoryRepository {
           .update({
             'deleted_at': null,
             'deleted_by_curator': false,
+            'status': 'published',
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           })
           .eq('id', storyId)
@@ -564,6 +568,7 @@ class StoryRepository {
           .from('stories')
           .update({
             'deleted_at': null,
+            'status': 'published',
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           })
           .eq('id', storyId)
@@ -847,19 +852,6 @@ class StoryRepository {
             }(),
           ]).timeout(const Duration(seconds: 6));
         } catch (_) {}
-      }
-
-      // Automatically clean up stale bookmarks for stories that have been soft-deleted or purged
-      final returnedStoryIds = responseList.map((item) => (item as Map)['id'] as String?).whereType<String>().toSet();
-      final staleStoryIds = storyIds.where((id) => !returnedStoryIds.contains(id)).toList();
-      if (staleStoryIds.isNotEmpty) {
-        client
-            .from('bookmarks')
-            .delete()
-            .eq('user_id', user.id)
-            .inFilter('story_id', staleStoryIds)
-            .then((_) {})
-            .catchError((_) {});
       }
 
       return responseList
