@@ -28,7 +28,7 @@
   1. Complete and review all five documentation files in `docs/`.
   2. Align requirements with user approval.
 - **Dependencies:** Milestone 1.
-- **Affected Files:** `docs/PRD.md`, `docs/BUSINESS_AND_SYSTEM_DESIGN.md`, `docs/DATABASE_AND_API.md`, `docs/UI_UX_DESIGN.md`, `docs/IMPLEMENTATION_AND_TESTING.md`.
+- **Affected Files:** `docs/design/PRD.md`, `docs/design/BUSINESS_AND_SYSTEM_DESIGN.md`, `docs/technical/DATABASE_AND_API.md`, `docs/design/UI_UX_DESIGN.md`, `docs/technical/IMPLEMENTATION_AND_TESTING.md`.
 - **Testing:** Cross-reference validation across all documents.
 - **Completion Criteria:** Explicit user approval of all specifications.
 
@@ -70,7 +70,7 @@
 - **Tasks:**
   1. Execute SQL migration scripts for tables: `profiles`, `categories`, `stories`, `likes`, `bookmarks`, `reports`.
   2. Deploy `public_stories_view` ensuring author anonymity masking.
-  3. Enable RLS and apply security policies defined in `docs/DATABASE_AND_API.md`.
+  3. Enable RLS and apply security policies defined in `docs/technical/DATABASE_AND_API.md`.
   4. Seed default categories (`Reflections`, `Romance`, etc.).
 - **Dependencies:** Milestone 5.
 - **Affected Files:** `supabase/migrations/` or Supabase SQL Editor.

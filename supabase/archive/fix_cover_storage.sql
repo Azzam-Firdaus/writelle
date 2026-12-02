@@ -15,6 +15,7 @@ DROP VIEW IF EXISTS public.public_stories_view CASCADE;
 CREATE VIEW public.public_stories_view AS
 SELECT 
     s.id,
+    CASE WHEN s.is_anonymous THEN NULL ELSE s.user_id END AS user_id,
     s.category_id,
     COALESCE(c.name, 'Reflections') AS category_name,
     COALESCE(c.slug, 'reflections') AS category_slug,
@@ -59,16 +60,38 @@ ON storage.objects FOR SELECT
 USING (bucket_id = 'story_covers');
 
 DROP POLICY IF EXISTS "Story covers insert policy" ON storage.objects;
-CREATE POLICY "Story covers insert policy"
+DROP POLICY IF EXISTS "Authenticated users can upload story covers" ON storage.objects;
+DROP POLICY IF EXISTS "Story cover owners can upload" ON storage.objects;
+CREATE POLICY "Story cover owners can upload"
 ON storage.objects FOR INSERT
-WITH CHECK (bucket_id = 'story_covers');
+TO authenticated
+WITH CHECK (
+  bucket_id = 'story_covers'
+  AND owner_id = (SELECT auth.uid()::TEXT)
+);
 
 DROP POLICY IF EXISTS "Story covers update policy" ON storage.objects;
-CREATE POLICY "Story covers update policy"
+DROP POLICY IF EXISTS "Users can update their story covers" ON storage.objects;
+DROP POLICY IF EXISTS "Story cover owners can update" ON storage.objects;
+CREATE POLICY "Story cover owners can update"
 ON storage.objects FOR UPDATE
-USING (bucket_id = 'story_covers');
+TO authenticated
+USING (
+  bucket_id = 'story_covers'
+  AND owner_id = (SELECT auth.uid()::TEXT)
+)
+WITH CHECK (
+  bucket_id = 'story_covers'
+  AND owner_id = (SELECT auth.uid()::TEXT)
+);
 
 DROP POLICY IF EXISTS "Story covers delete policy" ON storage.objects;
-CREATE POLICY "Story covers delete policy"
+DROP POLICY IF EXISTS "Users can delete their story covers" ON storage.objects;
+DROP POLICY IF EXISTS "Story cover owners can delete" ON storage.objects;
+CREATE POLICY "Story cover owners can delete"
 ON storage.objects FOR DELETE
-USING (bucket_id = 'story_covers');
+TO authenticated
+USING (
+  bucket_id = 'story_covers'
+  AND owner_id = (SELECT auth.uid()::TEXT)
+);

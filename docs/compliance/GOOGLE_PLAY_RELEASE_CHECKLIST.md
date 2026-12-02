@@ -36,10 +36,19 @@
 
 ### [ ] 1.4 Verifikasi Supabase Database Migration
 - Buka dashboard Supabase Production Anda.
-- Jalankan SQL script dari file `supabase/retention_and_reports_fix.sql`:
-  - Mengaktifkan RPC `public.delete_user_account()` untuk fitur hapus akun.
-  - Mengaktifkan foreign key `public.follows` untuk real-time readers & following.
-  - Memastikan kolom `deleted_at` pada tabel `stories` aktif untuk masa retensi 14 hari.
+- Jalankan SQL script setup **sesuai urutan** berikut (jangan diacak):
+  1. `supabase/schema.sql` — skema inti, RLS policies, dan seluruh RPC kanonik.
+  2. `supabase/retention_and_reports_fix.sql` — kolom retensi 14 hari, follows, dan RPC hapus akun:
+     - Mengaktifkan RPC `public.delete_user_account()` untuk fitur hapus akun.
+     - Mengaktifkan foreign key `public.follows` untuk real-time readers & following.
+     - Memastikan kolom `deleted_at` pada tabel `stories` aktif untuk masa retensi 14 hari.
+  3. Script SQL setup lain yang relevan untuk rilis ini (mis. `supabase/fix_trash_retention_and_permanent_delete.sql`, `supabase/fix_audit_logs_realtime.sql`, `supabase/optimize_database_integrity_and_performance.sql`, `supabase/fix_categories_permissions.sql`). `fix_audit_logs_realtime.sql` juga mendefinisikan ulang `soft_delete_story_admin`; gunakan versi terbaru agar `deleted_by_curator` tetap diisi.
+  4. **Langkah terakhir hardening RPC:** `supabase/harden_purge_rpc_admin_only.sql`
+     - Membatasi RPC `public.cleanup_expired_deleted_stories()` hanya untuk role `admin`.
+     - Menolak `curator`, user biasa, dan `anon` dengan SQLSTATE `42501`.
+     - Mencabut `EXECUTE` dari `PUBLIC` dan `anon`, mempertahankannya untuk `authenticated`.
+- **Peringatan urutan:** `supabase/harden_purge_rpc_admin_only.sql` wajib dijalankan **setelah semua** SQL setup di atas — jangan dijalankan sebelum `schema.sql` atau `retention_and_reports_fix.sql`.
+- **Peringatan pengulangan:** `schema.sql` (khususnya blok `GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated;`) dan `retention_and_reports_fix.sql` sama-sama mendefinisikan/memberi hak pada RPC purge. Jika salah satunya dijalankan ulang, hardening akan tertimpa — **wajib menjalankan kembali** `supabase/harden_purge_rpc_admin_only.sql` sesudahnya.
 
 ### [ ] 1.5 Build Android App Bundle (.aab)
 - Google Play tidak menerima `.apk` untuk aplikasi baru; hanya menerima format `.aab`.
@@ -58,13 +67,13 @@
 Google Play Console mewajibkan 2 tautan publik yang dapat diakses oleh siapa saja tanpa autentikasi:
 
 ### [ ] 2.1 Hosting Kebijakan Privasi (Privacy Policy URL)
-- Ambil file `docs/privacy_policy.html` (atau gunakan konten dari `PRIVACY_POLICY.md`).
+- Ambil file `public/privacy_policy.html` (atau gunakan konten dari `PRIVACY_POLICY.md`).
 - Unggah ke hosting gratis (GitHub Pages, Cloudflare Pages, Netlify, atau Firebase Hosting).
 - Contoh URL yang dihasilkan: `https://writelle.pages.dev/privacy_policy.html`.
 - Masukkan URL ini pada menu: **Play Console -> Policy and programs -> App content -> Privacy policy**.
 
 ### [ ] 2.2 Hosting Permintaan Hapus Akun (Account Deletion Request URL)
-- Ambil file `docs/account_deletion.html`.
+- Ambil file `public/account_deletion.html`.
 - Unggah ke hosting publik yang sama.
 - Contoh URL yang dihasilkan: `https://writelle.pages.dev/account_deletion.html`.
 - Masukkan URL ini pada bagian pertanyaan **Data Safety -> Account deletion URL** di Play Console.

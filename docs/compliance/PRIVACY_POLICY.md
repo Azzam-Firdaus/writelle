@@ -135,7 +135,7 @@ Sesuai dengan **Kebijakan Data Pengguna Google Play Store**, Writelle menyediaka
 
 ### B. Jalur Web Publik (*Public Web Deletion Portal*)
 Bagi pengguna yang telah mencopot pemasangan aplikasi atau tidak dapat mengakses perangkatnya, Kami menyediakan formulir permintaan penghapusan akun berbasis web yang dapat diakses publik tanpa perlu login:
-- **Tautan Portal Web:** `https://writelle.pages.dev/account_deletion.html` (atau berkas `docs/account_deletion.html` pada repositori distribusi resmi).
+- **Tautan Portal Web:** `https://writelle.pages.dev/account_deletion.html` (atau berkas `public/account_deletion.html` pada repositori distribusi resmi).
 - Permintaan yang masuk melalui portal web akan diverifikasi melalui email pemilik akun dan diselesaikan dalam jangka waktu maksimal 7 (tujuh) hari kerja.
 
 ---

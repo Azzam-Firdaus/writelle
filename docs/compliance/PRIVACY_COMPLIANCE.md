@@ -46,7 +46,7 @@ Saat mengisi formulir **Data Safety** (*Keamanan Data*) di Google Play Console, 
    - **Jawaban:** **YA (Yes)**. Semua komunikasi ke Supabase menggunakan protokol HTTPS/TLS 1.2+.
 3. **Apakah Anda menyediakan cara bagi pengguna untuk meminta penghapusan data mereka?**
    - **Jawaban:** **YA (Yes)**.
-   - Cantumkan URL Penghapusan Akun Publik: `https://writelle.pages.dev/account_deletion.html` (atau URL hosting dari berkas `docs/account_deletion.html`).
+   - Cantumkan URL Penghapusan Akun Publik: `https://writelle.pages.dev/account_deletion.html` (atau URL hosting dari berkas `public/account_deletion.html`).
 
 ---
 
@@ -124,6 +124,6 @@ Untuk memenuhi persyaratan **Google Play User Data Policy**:
    - Sistem akan memicu fungsi `deleteAccount()` pada `AuthRepository`, yang memanggil PostgreSQL RPC `public.delete_user_account()`.
    - Data profil, cerita, komentar, suka, dan status follow akan dihapus secara *cascading*, dan sesi autentikasi ditutup.
 2. **Verifikasi Jalur Web Publik (Public Web URL):**
-   - File statis mandiri telah dibuat di `docs/account_deletion.html`.
+   - File statis mandiri telah dibuat di `public/account_deletion.html`.
    - Siap di-hosting pada penyedia web statis gratis seperti GitHub Pages, Cloudflare Pages, atau Firebase Hosting.
    - Menyediakan formulir transparan bagi pengguna yang ingin menghapus seluruh jejak data akun tanpa perlu menginstal kembali aplikasi.

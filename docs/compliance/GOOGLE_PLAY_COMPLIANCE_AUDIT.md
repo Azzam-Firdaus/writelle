@@ -43,11 +43,11 @@ All high-risk and critical policy vulnerabilities have been identified, remediat
   - `lib/repositories/auth_repository.dart`
   - `lib/screens/profile/profile_screen.dart`
   - `supabase/retention_and_reports_fix.sql`
-  - `docs/account_deletion.html`
+  - `public/account_deletion.html`
 - **Remediation Implemented:**
   1. Added `deleteAccount()` in `AuthRepository` calling database RPC `delete_user_account()`.
   2. Implemented a dedicated "Delete Sanctuary Account" button in `ProfileScreen` with irreversible erasure disclosure.
-  3. Created a responsive web-based account deletion request page at `docs/account_deletion.html`.
+  3. Created a responsive web-based account deletion request page at `public/account_deletion.html`.
 
 ### POL-02: In-App Privacy Policy & Consent (CRITICAL)
 - **Official Policy Reference:** [Google Play Developer Policy - Privacy, Security & Deception](https://play.google.com/about/privacy-security-deception/)
