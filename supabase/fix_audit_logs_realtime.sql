@@ -56,7 +56,9 @@ BEGIN
   END IF;
 
   UPDATE public.stories
-  SET deleted_at = NOW(), updated_at = NOW()
+  SET deleted_at = NOW(),
+      deleted_by_curator = TRUE,
+      updated_at = NOW()
   WHERE id = target_story_id;
 
   RETURN jsonb_build_object('success', true, 'story_id', target_story_id);
