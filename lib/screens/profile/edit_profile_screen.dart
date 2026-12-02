@@ -1,9 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/widgets/writtle_avatar.dart';
+import '../../core/widgets/writtle_image_cropper.dart';
+import '../../core/utils/writtle_image_picker.dart';
 import '../../models/user_profile_model.dart';
 import '../../providers/auth_provider.dart';
 
@@ -12,10 +17,7 @@ import '../../providers/auth_provider.dart';
 class EditProfileScreen extends ConsumerStatefulWidget {
   final UserProfileModel? initialProfile;
 
-  const EditProfileScreen({
-    super.key,
-    required this.initialProfile,
-  });
+  const EditProfileScreen({super.key, required this.initialProfile});
 
   /// Opens the Change Password bottom sheet directly from anywhere in the app.
   static void showChangePasswordModal(BuildContext context, WidgetRef ref) {
@@ -46,133 +48,171 @@ class EditProfileScreen extends ConsumerStatefulWidget {
                   : viewPaddingBottom + 28;
 
               return Padding(
-                padding: EdgeInsets.fromLTRB(
-                  24,
-                  16,
-                  24,
-                  bottomPadding,
-                ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        height: 4,
-                        width: 36,
-                        decoration: BoxDecoration(
-                          color: AppColors.borderLight,
-                          borderRadius: BorderRadius.circular(2),
+                padding: EdgeInsets.fromLTRB(24, 16, 24, bottomPadding),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          height: 4,
+                          width: 36,
+                          decoration: BoxDecoration(
+                            color: AppColors.borderLight,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Change Password',
-                      style: AppTypography.storyHeading.copyWith(fontSize: 20, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Set a new, secure password for entering your account.',
-                      style: AppTypography.uiBody.copyWith(color: AppColors.textSecondary, fontSize: 13),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // New Password field
-                    TextField(
-                      controller: newPassCtrl,
-                      obscureText: obscureNew,
-                      decoration: InputDecoration(
-                        labelText: 'New Password',
-                        hintText: 'At least 8 characters',
-                        prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                        suffixIcon: IconButton(
-                          icon: Icon(obscureNew ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setModalState(() => obscureNew = !obscureNew),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Change Password',
+                        style: AppTypography.storyHeading.copyWith(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Confirm Password field
-                    TextField(
-                      controller: confirmPassCtrl,
-                      obscureText: obscureConfirm,
-                      decoration: InputDecoration(
-                        labelText: 'Confirm New Password',
-                        hintText: 'Repeat new password',
-                        prefixIcon: const Icon(Icons.lock_reset, size: 20),
-                        suffixIcon: IconButton(
-                          icon: Icon(obscureConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setModalState(() => obscureConfirm = !obscureConfirm),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Set a new, secure password for entering your account.',
+                        style: AppTypography.uiBody.copyWith(
+                          color: AppColors.textSecondary,
+                          fontSize: 13,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 22),
+                      const SizedBox(height: 20),
 
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.accentPrimary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      // New Password field
+                      TextField(
+                        controller: newPassCtrl,
+                        obscureText: obscureNew,
+                        decoration: InputDecoration(
+                          labelText: 'New Password',
+                          hintText: 'At least 8 characters',
+                          prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              obscureNew
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                            onPressed: () =>
+                                setModalState(() => obscureNew = !obscureNew),
+                          ),
+                        ),
                       ),
-                      onPressed: isUpdating
-                          ? null
-                          : () async {
-                              final newPass = newPassCtrl.text.trim();
-                              final confirmPass = confirmPassCtrl.text.trim();
+                      const SizedBox(height: 14),
 
-                              if (newPass.length < 8) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Password must be at least 8 characters long.')),
-                                );
-                                return;
-                              }
-                              if (newPass != confirmPass) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Passwords do not match.')),
-                                );
-                                return;
-                              }
+                      // Confirm Password field
+                      TextField(
+                        controller: confirmPassCtrl,
+                        obscureText: obscureConfirm,
+                        decoration: InputDecoration(
+                          labelText: 'Confirm New Password',
+                          hintText: 'Repeat new password',
+                          prefixIcon: const Icon(Icons.lock_reset, size: 20),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              obscureConfirm
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                            onPressed: () => setModalState(
+                              () => obscureConfirm = !obscureConfirm,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 22),
 
-                              setModalState(() => isUpdating = true);
-                              try {
-                                final authRepo = ref.read(authRepositoryProvider);
-                                await authRepo.updatePassword(newPassword: newPass);
-                                if (ctx.mounted) Navigator.of(ctx).pop();
-                                if (context.mounted) {
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.accentPrimary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: isUpdating
+                            ? null
+                            : () async {
+                                final newPass = newPassCtrl.text.trim();
+                                final confirmPass = confirmPassCtrl.text.trim();
+
+                                if (newPass.length < 8) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Password updated successfully!')),
+                                    const SnackBar(
+                                      content: Text(
+                                        'Password must be at least 8 characters long.',
+                                      ),
+                                    ),
                                   );
+                                  return;
                                 }
-                              } catch (e) {
-                                if (context.mounted) {
+                                if (newPass != confirmPass) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Could not update password: $e')),
+                                    const SnackBar(
+                                      content: Text('Passwords do not match.'),
+                                    ),
                                   );
+                                  return;
                                 }
-                              } finally {
-                                setModalState(() => isUpdating = false);
-                              }
-                            },
-                      child: isUpdating
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Text('Update Password', style: TextStyle(fontWeight: FontWeight.w600)),
-                    ),
-                  ],
+
+                                setModalState(() => isUpdating = true);
+                                try {
+                                  final authRepo = ref.read(
+                                    authRepositoryProvider,
+                                  );
+                                  await authRepo.updatePassword(
+                                    newPassword: newPass,
+                                  );
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Password updated successfully!',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Could not update password: $e',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } finally {
+                                  setModalState(() => isUpdating = false);
+                                }
+                              },
+                        child: isUpdating
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text(
+                                'Update Password',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
-        ),
-      );
-    },
+              );
+            },
+          ),
+        );
+      },
     ).whenComplete(() {
       newPassCtrl.dispose();
       confirmPassCtrl.dispose();
@@ -193,8 +233,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _penNameController = TextEditingController(text: widget.initialProfile?.penName ?? '');
-    _bioController = TextEditingController(text: widget.initialProfile?.bio ?? '');
+    _penNameController = TextEditingController(
+      text: widget.initialProfile?.penName ?? '',
+    );
+    _bioController = TextEditingController(
+      text: widget.initialProfile?.bio ?? '',
+    );
     _avatarUrl = widget.initialProfile?.avatarUrl;
   }
 
@@ -206,26 +250,38 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   }
 
   Future<void> _pickAndUploadAvatarFromGallery() async {
-    final picker = ImagePicker();
     try {
-      final pickedFile = await picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 800,
-        maxHeight: 800,
-        imageQuality: 85,
+      final pickedFile = await WrittleImagePicker.pickImage(
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 90,
       );
 
       if (pickedFile == null) return;
+      if (!mounted) return;
+
+      // Crop to 1:1 aspect ratio with circular guide
+      final croppedFile = await WrittleImageCropper.crop(
+        context,
+        imageFile: File(pickedFile.path),
+        aspectRatio: 1.0,
+        isCircle: true,
+        title: 'Crop Profile Photo (1:1)',
+      );
+
+      if (croppedFile == null) return; // User cancelled crop
 
       // 1. INSTANT LOCAL PREVIEW (0 ms lag)
       setState(() {
-        _avatarUrl = pickedFile.path;
+        _avatarUrl = croppedFile.path;
         _isUploadingAvatar = true;
       });
 
       // 2. Background Upload to Supabase Storage
       final authRepo = ref.read(authRepositoryProvider);
-      final uploadedUrl = await authRepo.uploadAvatarImage(pickedFile);
+      final uploadedUrl = await authRepo.uploadAvatarImage(
+        XFile(croppedFile.path),
+      );
 
       if (mounted) {
         setState(() {
@@ -233,7 +289,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           _isUploadingAvatar = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Profile photo uploaded successfully from gallery!')),
+          const SnackBar(content: Text('Profile photo updated successfully!')),
         );
       }
     } catch (e) {
@@ -242,7 +298,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.error,
-            content: Text('Failed to pick profile photo: $e'),
+            content: Text('Failed to update profile photo: $e'),
           ),
         );
       }
@@ -252,7 +308,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   void _showAvatarPickerModal() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.surfaceLight,
+      backgroundColor: AppColors.surface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -271,11 +327,20 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: Text('Profile Portrait', style: AppTypography.uiHeadline),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
+                child: Text(
+                  'Profile Portrait',
+                  style: AppTypography.uiHeadline,
+                ),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: AppColors.accentPrimary),
+                leading: const Icon(
+                  Icons.photo_library_outlined,
+                  color: AppColors.accentPrimary,
+                ),
                 title: const Text('Choose Photo from Local Gallery'),
                 onTap: () {
                   Navigator.of(modalCtx).pop();
@@ -284,8 +349,14 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               ),
               if (_avatarUrl != null && _avatarUrl!.isNotEmpty)
                 ListTile(
-                  leading: const Icon(Icons.delete_outline, color: AppColors.error),
-                  title: const Text('Remove Profile Photo', style: TextStyle(color: AppColors.error)),
+                  leading: const Icon(
+                    Icons.delete_outline,
+                    color: AppColors.error,
+                  ),
+                  title: const Text(
+                    'Remove Profile Photo',
+                    style: TextStyle(color: AppColors.error),
+                  ),
                   onTap: () {
                     Navigator.of(modalCtx).pop();
                     setState(() => _avatarUrl = null);
@@ -320,7 +391,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     setState(() => _isSaving = true);
     try {
       final authRepo = ref.read(authRepositoryProvider);
-      final clearAvatar = _avatarUrl == null && widget.initialProfile?.avatarUrl != null;
+      final clearAvatar =
+          _avatarUrl == null && widget.initialProfile?.avatarUrl != null;
 
       await authRepo.updateProfile(
         penName: penName,
@@ -333,18 +405,173 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Sanctuary identity updated beautifully!')),
+          const SnackBar(
+            content: Text('Sanctuary identity updated beautifully!'),
+          ),
         );
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save identity: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not save identity: $e')));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _showChangeEmailDialog(String currentEmail) async {
+    final emailCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    bool isSubmitting = false;
+    String? inlineError;
+
+    final updatedEmail = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: AppColors.surface(context),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: const Text(
+                'Change Email',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              content: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Enter your new email address. A verification link will be sent to confirm the change.',
+                        style: AppTypography.uiBody.copyWith(
+                          fontSize: 13,
+                          color: AppColors.textSecondaryColor(context),
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        autocorrect: false,
+                        enabled: !isSubmitting,
+                        decoration: const InputDecoration(
+                          labelText: 'New Email',
+                          hintText: 'name@example.com',
+                          prefixIcon: Icon(Icons.mail_outline, size: 20),
+                        ),
+                        validator: (val) {
+                          final trimmed = (val ?? '').trim();
+                          if (trimmed.isEmpty) {
+                            return 'Please enter a new email address.';
+                          }
+                          final emailRegex = RegExp(
+                            r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                          );
+                          if (!emailRegex.hasMatch(trimmed)) {
+                            return 'Please enter a valid email address.';
+                          }
+                          if (trimmed.toLowerCase() ==
+                              currentEmail.trim().toLowerCase()) {
+                            return 'New email must be different from current email.';
+                          }
+                          return null;
+                        },
+                      ),
+                      if (inlineError != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          inlineError!,
+                          style: const TextStyle(
+                            color: AppColors.error,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () => Navigator.of(dialogCtx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.burntSienna,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          setDialogState(() {
+                            isSubmitting = true;
+                            inlineError = null;
+                          });
+                          final nextEmail = emailCtrl.text.trim();
+                          try {
+                            await ref
+                                .read(authRepositoryProvider)
+                                .updateEmail(newEmail: nextEmail);
+                            if (dialogCtx.mounted) {
+                              Navigator.of(dialogCtx).pop(nextEmail);
+                            }
+                          } catch (e) {
+                            final msg = e
+                                .toString()
+                                .replaceFirst('Exception: ', '')
+                                .trim();
+                            setDialogState(() {
+                              isSubmitting = false;
+                              inlineError = msg.isEmpty
+                                  ? 'Could not update email.'
+                                  : msg;
+                            });
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Update Email'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    emailCtrl.dispose();
+
+    if (updatedEmail != null && mounted) {
+      ref.invalidate(authStateProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Verification email sent to $updatedEmail. Please check your inbox to confirm.',
+          ),
+        ),
+      );
     }
   }
 
@@ -409,12 +636,17 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           padding: const EdgeInsets.all(3),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.accentPrimary, width: 2),
+                            border: Border.all(
+                              color: AppColors.accentPrimary,
+                              width: 2,
+                            ),
                           ),
                           child: WrittleAvatar(
                             avatarUrl: _avatarUrl,
                             radius: 46,
-                            fallbackInitial: currentPenName.isNotEmpty ? currentPenName[0] : 'W',
+                            fallbackInitial: currentPenName.isNotEmpty
+                                ? currentPenName[0]
+                                : 'W',
                           ),
                         ),
                       ),
@@ -422,7 +654,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                         const Positioned.fill(
                           child: CircleAvatar(
                             backgroundColor: Colors.black45,
-                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
                           ),
                         ),
                       Positioned(
@@ -436,7 +671,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                             decoration: BoxDecoration(
                               color: AppColors.accentPrimary,
                               shape: BoxShape.circle,
-                              border: Border.all(color: AppColors.surfaceLight, width: 2),
+                              border: Border.all(
+                                color: AppColors.surface(context),
+                                width: 2,
+                              ),
                             ),
                             child: const Icon(
                               Icons.camera_alt,
@@ -451,7 +689,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   const SizedBox(height: 10),
                   TextButton.icon(
                     onPressed: _pickAndUploadAvatarFromGallery,
-                    icon: const Icon(Icons.photo_library_outlined, size: 16, color: AppColors.accentPrimary),
+                    icon: const Icon(
+                      Icons.photo_library_outlined,
+                      size: 16,
+                      color: AppColors.accentPrimary,
+                    ),
                     label: Text(
                       'Choose Photo from Gallery',
                       style: AppTypography.captionMeta.copyWith(
@@ -468,7 +710,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             // Pen Name Section
             Text(
               'Pen Name / Alias',
-              style: AppTypography.uiBodyMedium.copyWith(fontWeight: FontWeight.w600, fontSize: 13),
+              style: AppTypography.uiBodyMedium.copyWith(
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 6),
             ValueListenableBuilder<TextEditingValue>(
@@ -485,7 +730,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     hintText: 'Enter your moniker...',
                     prefixIcon: const Icon(Icons.edit_note, size: 20),
                     helperText: 'Your voice in the sanctuary: @$preview',
-                    helperStyle: AppTypography.captionMeta.copyWith(color: AppColors.textSecondary),
+                    helperStyle: AppTypography.captionMeta.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 );
               },
@@ -495,7 +742,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             // Bio Section
             Text(
               'About Your Soul (Bio)',
-              style: AppTypography.uiBodyMedium.copyWith(fontWeight: FontWeight.w600, fontSize: 13),
+              style: AppTypography.uiBodyMedium.copyWith(
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 6),
             TextField(
@@ -508,7 +758,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   padding: EdgeInsets.only(bottom: 50.0),
                   child: Icon(Icons.format_quote_outlined, size: 20),
                 ),
-                helperText: 'Max 200 characters to keep thoughts concise and poetic.',
+                helperText:
+                    'Max 200 characters to keep thoughts concise and poetic.',
               ),
             ),
             const SizedBox(height: 24),
@@ -524,7 +775,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             const SizedBox(height: 10),
 
             Material(
-              color: AppColors.surfaceLight,
+              color: AppColors.surface(context),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
                 side: const BorderSide(color: AppColors.borderLight),
@@ -533,11 +784,26 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 children: [
                   // Email Row
                   ListTile(
-                    leading: const Icon(Icons.mail_outline, color: AppColors.textSecondary),
-                    title: const Text('Registered Email', style: TextStyle(fontSize: 14)),
-                    subtitle: Text(userEmail, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                    leading: const Icon(
+                      Icons.mail_outline,
+                      color: AppColors.textSecondary,
+                    ),
+                    title: const Text(
+                      'Registered Email',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      userEmail,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                     trailing: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.surfaceWarm,
                         borderRadius: BorderRadius.circular(12),
@@ -545,23 +811,85 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.check_circle, size: 12, color: AppColors.success),
+                          Icon(
+                            Icons.check_circle,
+                            size: 12,
+                            color: AppColors.success,
+                          ),
                           SizedBox(width: 4),
-                          Text('Active', style: TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.bold)),
+                          Text(
+                            'Active',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.success,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ],
                       ),
                     ),
                   ),
-                  const Divider(height: 1),
-
-                  // Change Password Row
+                  const Divider(height: 1, indent: 16, endIndent: 16),
                   ListTile(
-                    leading: const Icon(Icons.lock_outline, color: AppColors.accentPrimary),
-                    title: const Text('Change Password', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Update your password securely', style: TextStyle(fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right, size: 20, color: AppColors.textTertiary),
-                    onTap: () => EditProfileScreen.showChangePasswordModal(context, ref),
+                    leading: const Icon(
+                      Icons.edit_outlined,
+                      size: 20,
+                      color: AppColors.burntSienna,
+                    ),
+                    title: const Text(
+                      'Change Email',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Update the email address linked to your account',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    trailing: const Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: AppColors.mutedCocoa,
+                    ),
+                    onTap: () => _showChangeEmailDialog(userEmail),
                   ),
+                  if (authRepo.canChangePassword) ...[
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                    ListTile(
+                      leading: const Icon(
+                        Icons.lock_outline,
+                        size: 20,
+                        color: AppColors.burntSienna,
+                      ),
+                      title: const Text(
+                        'Change Password',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Update account password securely',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right,
+                        size: 18,
+                        color: AppColors.mutedCocoa,
+                      ),
+                      onTap: () => EditProfileScreen.showChangePasswordModal(
+                        context,
+                        ref,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

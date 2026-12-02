@@ -1,5 +1,5 @@
 /// Supabase public configuration constants.
-/// Ref: docs/DATABASE_AND_API.md and docs/IMPLEMENTATION_AND_TESTING.md (SEC-04)
+/// Ref: docs/technical/DATABASE_AND_API.md and docs/technical/IMPLEMENTATION_AND_TESTING.md (SEC-04)
 abstract class SupabaseConstants {
   /// Base project URL (without /rest/v1/ suffix for SDK compatibility)
   static const String supabaseUrl = 'https://wjnnfumpdlllzurjbgza.supabase.co';

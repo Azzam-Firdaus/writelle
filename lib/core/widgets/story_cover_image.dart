@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../cache/writtle_image_cache.dart';
 
 /// Reusable widget to render story cover images from:
 /// 1. Remote HTTP/HTTPS URLs (Supabase Storage public CDN, Unsplash, etc.)
@@ -82,13 +83,39 @@ class StoryCoverImage extends StatelessWidget {
       return _defaultError(context, 'File not found');
     }
 
-    // 3. Remote Network URL
+    // 3. Remote Network URL with Instagram-style persistent disk cache
+    final cached = WrittleImageCache.getCachedFile(url);
+    if (cached != null) {
+      return Image.file(
+        cached,
+        fit: fit,
+        cacheWidth: effectiveCacheWidth,
+        gaplessPlayback: true,
+        errorBuilder: errorBuilder ?? (ctx, err, stack) => _defaultError(ctx, err),
+      );
+    }
+
+    // Proactively download to disk cache for seamless future offline access
+    WrittleImageCache.fetchAndCache(url);
+
     return Image.network(
       url,
       fit: fit,
       cacheWidth: effectiveCacheWidth,
       gaplessPlayback: true,
-      errorBuilder: errorBuilder ?? (ctx, err, stack) => _defaultError(ctx, err),
+      errorBuilder: (ctx, err, stack) {
+        final diskFallback = WrittleImageCache.getCachedFile(url);
+        if (diskFallback != null) {
+          return Image.file(
+            diskFallback,
+            fit: fit,
+            cacheWidth: effectiveCacheWidth,
+            gaplessPlayback: true,
+            errorBuilder: errorBuilder ?? (c, e, s) => _defaultError(c, e),
+          );
+        }
+        return errorBuilder != null ? errorBuilder!(ctx, err, stack) : _defaultError(ctx, err);
+      },
       loadingBuilder: (context, child, loadingProgress) {
         if (loadingProgress == null) return child;
         return Container(

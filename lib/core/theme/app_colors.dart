@@ -55,7 +55,6 @@ abstract class AppColors {
   static const Color backgroundLight = paperParchment;
   static const Color surfaceLight = pureWhite;
   static const Color surfaceWarmLight = softParchment;
-  static const Color surfaceSandLight = warmSand;
   static const Color textPrimaryLight = espresso;
   static const Color textSecondaryLight = mutedCocoa;
   static const Color textTertiaryLight = Color(0xFFAFA397);
@@ -101,39 +100,26 @@ abstract class AppColors {
   static const Color accentSubtle = accentSubtleLight;
 
   // ==========================================
-  // DYNAMIC CONTEXT-AWARE THEME COLOR RESOLVERS
+  // CONTEXT-AWARE THEME COLOR RESOLVERS (100% Warm Parchment Sanctuary)
   // ==========================================
 
-  static Color background(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? backgroundDark : backgroundLight;
+  static Color background(BuildContext context) => backgroundLight;
 
-  static Color surface(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? surfaceDark : surfaceLight;
+  static Color surface(BuildContext context) => surfaceLight;
 
-  static Color surfaceWarmColor(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? surfaceWarmDark : surfaceWarmLight;
+  static Color surfaceWarmColor(BuildContext context) => surfaceWarmLight;
 
-  static const Color surfaceSandDark = Color(0xFF3D3027);
   static const Color oliveDark = Color(0xFF8B8D73);
 
-  static Color surfaceSandColor(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? surfaceSandDark : surfaceSandLight;
+  static Color textPrimaryColor(BuildContext context) => textPrimaryLight;
 
-  static Color textPrimaryColor(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? textPrimaryDark : textPrimaryLight;
+  static Color textSecondaryColor(BuildContext context) => textSecondaryLight;
 
-  static Color textSecondaryColor(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? textSecondaryDark : textSecondaryLight;
+  static Color textTertiaryColor(BuildContext context) => textTertiaryLight;
 
-  static Color textTertiaryColor(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? textTertiaryDark : textTertiaryLight;
+  static Color borderColor(BuildContext context) => borderLight;
 
-  static Color borderColor(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? borderDark : borderLight;
+  static Color accent(BuildContext context) => accentPrimaryLight;
 
-  static Color accent(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? accentPrimaryDark : accentPrimaryLight;
-
-  static Color olive(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? oliveDark : deepOlive;
+  static Color olive(BuildContext context) => deepOlive;
 }

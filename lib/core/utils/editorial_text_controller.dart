@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+
 import '../theme/app_colors.dart';
 
 /// Custom TextEditingController that provides live WYSIWYG styling in the editor:
-/// - `==highlight==` displays directly with authentic canary yellow stabilo background
-/// - `**bold**` displays directly with bold typography
-/// - `*italic*` displays directly with italic typography
+/// - `=highlight=` displays directly with authentic canary yellow stabilo background
+/// - `*bold*` displays directly with bold typography
+/// - `_italic_` displays directly with italic typography
 /// - `> quote` displays with quote styling
 /// - `## heading` displays with heading typography
 ///
@@ -21,9 +22,9 @@ class WrittleEditorialTextController extends TextEditingController {
   TextSpan? _cachedSpan;
 
   // Pre-compiled static regex to avoid per-keystroke compilation overhead.
-  // Using [^=\n]+ and [^*\n]+ guarantees linear O(N) evaluation with 0 backtracking.
+  // Using [^=\n]+, [^*\n]+, and [^_\n]+ guarantees linear O(N) evaluation with 0 backtracking.
   static final RegExp _inlinePattern = RegExp(
-    r'(==[^=\n]+==|\*\*[^*\n]+\*\*|\*[^*\n]+\*)',
+    r'(=[^=\n]+=|\*[^*\n]+\*|_[^_\n]+_)',
   );
 
   @override
@@ -51,8 +52,9 @@ class WrittleEditorialTextController extends TextEditingController {
 
     // 2. ULTRA-FAST PATH: If document contains no markdown markers, return single span.
     // Zero string splitting, zero regex evaluations, zero object churn.
-    if (!fullText.contains('==') &&
+    if (!fullText.contains('=') &&
         !fullText.contains('*') &&
+        !fullText.contains('_') &&
         !fullText.contains('#') &&
         !fullText.contains('>')) {
       final singleSpan = TextSpan(text: fullText, style: baseStyle);
@@ -70,18 +72,17 @@ class WrittleEditorialTextController extends TextEditingController {
     final stabiloTextColor = isDark
         ? const Color(0xFFFEF9C3)
         : const Color(0xFF1E140C);
-    final delimiterColor = isDark
-        ? const Color(0x35EAB308)
-        : const Color(0x35854D0E);
 
     final stabiloStyle = baseStyle.copyWith(
       backgroundColor: stabiloBgColor,
       color: stabiloTextColor,
       fontWeight: FontWeight.w600,
     );
+    // Markers stay in the saved text but paint at ~zero width, so Inscribe
+    // reads as a live preview instead of showing =, * and _ syntax.
     final delimiterStyle = baseStyle.copyWith(
-      color: delimiterColor,
-      fontSize: 11,
+      color: const Color(0x00000000),
+      fontSize: 0.01,
     );
     final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.bold);
     final italicStyle = baseStyle.copyWith(fontStyle: FontStyle.italic);
@@ -91,14 +92,14 @@ class WrittleEditorialTextController extends TextEditingController {
       fontWeight: FontWeight.bold,
       color: isDark ? Colors.white : AppColors.espresso,
     );
-    final headingMarkerStyle = baseStyle.copyWith(
-      color: AppColors.burntSienna.withValues(alpha: 0.4),
-      fontWeight: FontWeight.bold,
-    );
 
     final quoteStyle = baseStyle.copyWith(
       fontStyle: FontStyle.italic,
+      fontWeight: FontWeight.w500,
       color: isDark ? const Color(0xFFE2D9CC) : const Color(0xFF6B4226),
+      backgroundColor: isDark
+          ? AppColors.softParchment.withValues(alpha: 0.1)
+          : AppColors.warmSand.withValues(alpha: 0.5),
     );
     final quoteMarkerStyle = baseStyle.copyWith(
       color: AppColors.burntSienna,
@@ -113,7 +114,7 @@ class WrittleEditorialTextController extends TextEditingController {
       final isLastLine = i == lines.length - 1;
 
       if (line.startsWith('## ')) {
-        spans.add(TextSpan(text: '## ', style: headingMarkerStyle));
+        spans.add(TextSpan(text: '## ', style: delimiterStyle));
         _appendInlineSpans(
           spans: spans,
           lineText: line.substring(3),
@@ -124,7 +125,7 @@ class WrittleEditorialTextController extends TextEditingController {
           italicStyle: italicStyle,
         );
       } else if (line.startsWith('> ')) {
-        spans.add(TextSpan(text: '▌ ', style: quoteMarkerStyle));
+        spans.add(TextSpan(text: '“ ', style: quoteMarkerStyle));
         _appendInlineSpans(
           spans: spans,
           lineText: line.substring(2),
@@ -169,7 +170,9 @@ class WrittleEditorialTextController extends TextEditingController {
     required TextStyle italicStyle,
   }) {
     // Fast path: line without inline tokens is added as a single contiguous span
-    if (!lineText.contains('==') && !lineText.contains('*')) {
+    if (!lineText.contains('=') &&
+        !lineText.contains('*') &&
+        !lineText.contains('_')) {
       spans.add(TextSpan(text: lineText, style: baseStyle));
       return;
     }
@@ -177,39 +180,44 @@ class WrittleEditorialTextController extends TextEditingController {
     int lastEnd = 0;
     for (final match in _inlinePattern.allMatches(lineText)) {
       if (match.start > lastEnd) {
-        spans.add(TextSpan(
-          text: lineText.substring(lastEnd, match.start),
-          style: baseStyle,
-        ));
+        spans.add(
+          TextSpan(
+            text: lineText.substring(lastEnd, match.start),
+            style: baseStyle,
+          ),
+        );
       }
 
       final matchedStr = match.group(0)!;
 
-      if (matchedStr.startsWith('==') && matchedStr.endsWith('==') && matchedStr.length >= 4) {
-        final inner = matchedStr.substring(2, matchedStr.length - 2);
-        spans.add(TextSpan(text: '==', style: delimiterStyle));
+      if (matchedStr.startsWith('=') &&
+          matchedStr.endsWith('=') &&
+          matchedStr.length >= 2) {
+        final inner = matchedStr.substring(1, matchedStr.length - 1);
+        spans.add(TextSpan(text: '=', style: delimiterStyle));
         spans.add(TextSpan(text: inner, style: stabiloStyle));
-        spans.add(TextSpan(text: '==', style: delimiterStyle));
-      } else if (matchedStr.startsWith('**') && matchedStr.endsWith('**') && matchedStr.length >= 4) {
-        final inner = matchedStr.substring(2, matchedStr.length - 2);
-        spans.add(TextSpan(text: '**', style: delimiterStyle));
-        spans.add(TextSpan(text: inner, style: boldStyle));
-        spans.add(TextSpan(text: '**', style: delimiterStyle));
-      } else if (matchedStr.startsWith('*') && matchedStr.endsWith('*') && matchedStr.length >= 2) {
+        spans.add(TextSpan(text: '=', style: delimiterStyle));
+      } else if (matchedStr.startsWith('*') &&
+          matchedStr.endsWith('*') &&
+          matchedStr.length >= 2) {
         final inner = matchedStr.substring(1, matchedStr.length - 1);
         spans.add(TextSpan(text: '*', style: delimiterStyle));
-        spans.add(TextSpan(text: inner, style: italicStyle));
+        spans.add(TextSpan(text: inner, style: boldStyle));
         spans.add(TextSpan(text: '*', style: delimiterStyle));
+      } else if (matchedStr.startsWith('_') &&
+          matchedStr.endsWith('_') &&
+          matchedStr.length >= 2) {
+        final inner = matchedStr.substring(1, matchedStr.length - 1);
+        spans.add(TextSpan(text: '_', style: delimiterStyle));
+        spans.add(TextSpan(text: inner, style: italicStyle));
+        spans.add(TextSpan(text: '_', style: delimiterStyle));
       }
 
       lastEnd = match.end;
     }
 
     if (lastEnd < lineText.length) {
-      spans.add(TextSpan(
-        text: lineText.substring(lastEnd),
-        style: baseStyle,
-      ));
+      spans.add(TextSpan(text: lineText.substring(lastEnd), style: baseStyle));
     }
   }
 
@@ -219,26 +227,17 @@ class WrittleEditorialTextController extends TextEditingController {
 
   /// Toggles stabilo highlighter: wraps selected text or unwraps if already highlighted
   void toggleStabilo() {
-    _toggleWrap(
-      delimiter: '==',
-      placeholder: 'teks sorotan',
-    );
+    _toggleWrap(delimiter: '=');
   }
 
   /// Toggles bold formatting
   void toggleBold() {
-    _toggleWrap(
-      delimiter: '**',
-      placeholder: 'teks tebal',
-    );
+    _toggleWrap(delimiter: '*');
   }
 
   /// Toggles italic formatting
   void toggleItalic() {
-    _toggleWrap(
-      delimiter: '*',
-      placeholder: 'teks miring',
-    );
+    _toggleWrap(delimiter: '_');
   }
 
   /// Toggles pull-quote prefix on current line
@@ -256,10 +255,7 @@ class WrittleEditorialTextController extends TextEditingController {
     _toggleLinePrefix(prefix: '## ');
   }
 
-  void _toggleWrap({
-    required String delimiter,
-    required String placeholder,
-  }) {
+  void _toggleWrap({required String delimiter}) {
     final fullText = text;
     final sel = selection;
     final dLen = delimiter.length;
@@ -272,7 +268,10 @@ class WrittleEditorialTextController extends TextEditingController {
       if (selectedText.startsWith(delimiter) &&
           selectedText.endsWith(delimiter) &&
           selectedText.length >= dLen * 2) {
-        final unwrapped = selectedText.substring(dLen, selectedText.length - dLen);
+        final unwrapped = selectedText.substring(
+          dLen,
+          selectedText.length - dLen,
+        );
         final newText = fullText.replaceRange(sel.start, sel.end, unwrapped);
         value = TextEditingValue(
           text: newText,
@@ -334,7 +333,10 @@ class WrittleEditorialTextController extends TextEditingController {
         // Cursor is inside this token: unwrap it!
         final matchStart = lineStart + match.start;
         final matchEnd = lineStart + match.end;
-        final inner = currentLine.substring(match.start + dLen, match.end - dLen);
+        final inner = currentLine.substring(
+          match.start + dLen,
+          match.end - dLen,
+        );
         final newText = fullText.replaceRange(matchStart, matchEnd, inner);
         value = TextEditingValue(
           text: newText,
@@ -344,15 +346,12 @@ class WrittleEditorialTextController extends TextEditingController {
       }
     }
 
-    // Otherwise, insert placeholder and select it
-    final insert = '$delimiter$placeholder$delimiter';
+    // Insert an empty formatting pair and place the caret inside it.
+    final insert = '$delimiter$delimiter';
     final newText = fullText.replaceRange(pos, pos, insert);
     value = TextEditingValue(
       text: newText,
-      selection: TextSelection(
-        baseOffset: pos + dLen,
-        extentOffset: pos + dLen + placeholder.length,
-      ),
+      selection: TextSelection.collapsed(offset: pos + dLen),
     );
   }
 
@@ -370,7 +369,10 @@ class WrittleEditorialTextController extends TextEditingController {
       // Remove prefix
       final stripped = currentLine.substring(prefix.length);
       final newText = fullText.replaceRange(lineStart, lineEnd, stripped);
-      final newPos = (pos - prefix.length).clamp(lineStart, lineStart + stripped.length);
+      final newPos = (pos - prefix.length).clamp(
+        lineStart,
+        lineStart + stripped.length,
+      );
       value = TextEditingValue(
         text: newText,
         selection: TextSelection.collapsed(offset: newPos),

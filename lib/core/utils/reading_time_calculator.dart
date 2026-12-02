@@ -1,5 +1,5 @@
 /// Utilities for reading calculations and formatting.
-/// Ref: docs/PRD.md (FR-013)
+/// Ref: docs/design/PRD.md (FR-013)
 abstract class ReadingTimeCalculator {
   /// Words per minute reading speed assumption (industry standard: Medium, Substack).
   static const int wordsPerMinute = 200;

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+
 import '../../models/story_model.dart';
 import '../widgets/writtle_editorial_content.dart';
+import '../widgets/writtle_share_modal.dart';
+import '../widgets/writtle_share_options_sheet.dart';
 
 /// Editorial Sharing Service for Writelle.
 /// Crafts elegant Substack & Medium-inspired share snippets with
@@ -43,7 +46,9 @@ class WrittleShareService {
     // 1. Look for explicit blockquote lines
     for (final line in lines) {
       final trimmed = line.trim();
-      if (trimmed.startsWith('> ') || trimmed.startsWith('| ') || trimmed.startsWith('|\t')) {
+      if (trimmed.startsWith('> ') ||
+          trimmed.startsWith('| ') ||
+          trimmed.startsWith('|\t')) {
         final quote = cleanMarkdown(trimmed);
         if (quote.isNotEmpty) {
           return _truncateAtWord(quote, maxLength);
@@ -61,6 +66,69 @@ class WrittleShareService {
     return '';
   }
 
+  /// Extracts multiple evocative quotes from story content for quote card flipping.
+  static List<String> extractEvocativeQuotes(
+    String content, {
+    int maxQuotes = 4,
+  }) {
+    if (content.trim().isEmpty) return [];
+
+    final quotes = <String>[];
+    final lines = content.split('\n');
+
+    // 1. Explicit blockquotes (> or |)
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.startsWith('> ') ||
+          trimmed.startsWith('| ') ||
+          trimmed.startsWith('|\t')) {
+        final quote = cleanMarkdown(trimmed);
+        if (quote.isNotEmpty && !quotes.contains(quote)) {
+          quotes.add(_truncateAtWord(quote, 180));
+          if (quotes.length >= maxQuotes) return quotes;
+        }
+      }
+    }
+
+    // 2. Highlighted text ==...==
+    final highlightMatches = RegExp(r'==([\s\S]*?)==').allMatches(content);
+    for (final m in highlightMatches) {
+      final text = m.group(1)?.trim() ?? '';
+      if (text.length > 15) {
+        final quote = cleanMarkdown(text);
+        if (quote.isNotEmpty && !quotes.contains(quote)) {
+          quotes.add(_truncateAtWord(quote, 180));
+          if (quotes.length >= maxQuotes) return quotes;
+        }
+      }
+    }
+
+    // 3. Subtitle / heading
+    final subtitle = WrittleEditorialParser.extractSubtitle(content);
+    final cleanSub = cleanMarkdown(subtitle);
+    if (cleanSub.isNotEmpty && !quotes.contains(cleanSub)) {
+      quotes.add(_truncateAtWord(cleanSub, 180));
+      if (quotes.length >= maxQuotes) return quotes;
+    }
+
+    // 4. First narrative sentence
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.isNotEmpty &&
+          !trimmed.startsWith('#') &&
+          !trimmed.startsWith('>') &&
+          !trimmed.startsWith('|')) {
+        final quote = cleanMarkdown(trimmed);
+        if (quote.isNotEmpty && !quotes.contains(quote)) {
+          quotes.add(_truncateAtWord(quote, 180));
+          break;
+        }
+      }
+    }
+
+    return quotes;
+  }
+
   /// Truncates text cleanly at word boundaries with an ellipsis if it exceeds maxLength.
   static String _truncateAtWord(String text, int maxLength) {
     if (text.length <= maxLength) return text;
@@ -70,6 +138,28 @@ class WrittleShareService {
       return '${truncated.substring(0, lastSpace)}...';
     }
     return '$truncated...';
+  }
+
+  /// Composes the shared attribution block for every text-based share snippet:
+  /// clean title, author attribution, sanctuary invitation, and Play Store link.
+  static String _composeAttribution(StoryModel story) {
+    final buffer = StringBuffer();
+
+    final cleanTitle = cleanMarkdown(story.title);
+    buffer.writeln('📖 $cleanTitle');
+
+    final authorLabel = story.isAnonymous
+        ? 'an anonymous soul'
+        : (story.authorName.trim().isNotEmpty
+              ? story.authorName.trim()
+              : 'a fellow writer');
+    buffer.writeln('✍️ By $authorLabel');
+    buffer.writeln();
+
+    buffer.writeln('Read the full tale in the Writelle sanctuary:');
+    buffer.write(playStoreUrl);
+
+    return buffer.toString();
   }
 
   /// Formats the literary Substack/Medium-style share snippet.
@@ -89,19 +179,8 @@ class WrittleShareService {
       buffer.writeln();
     }
 
-    // 2. Story Title & Author attribution
-    final cleanTitle = cleanMarkdown(story.title);
-    buffer.writeln('📖 $cleanTitle');
-
-    final authorLabel = story.isAnonymous
-        ? 'an anonymous soul'
-        : (story.authorName.trim().isNotEmpty ? story.authorName.trim() : 'a fellow writer');
-    buffer.writeln('✍️ By $authorLabel');
-    buffer.writeln();
-
-    // 3. Play Store Sanctuary Link & Invitation
-    buffer.writeln('Read the full tale in the Writelle sanctuary:');
-    buffer.write(playStoreUrl);
+    // 2. Story title, author attribution, sanctuary link
+    buffer.write(_composeAttribution(story));
 
     return buffer.toString();
   }
@@ -110,7 +189,10 @@ class WrittleShareService {
   static Rect? _getSharePositionOrigin(BuildContext context) {
     try {
       final box = context.findRenderObject() as RenderBox?;
-      if (box != null && box.hasSize && box.size.width > 0 && box.size.height > 0) {
+      if (box != null &&
+          box.hasSize &&
+          box.size.width > 0 &&
+          box.size.height > 0) {
         return box.localToGlobal(Offset.zero) & box.size;
       }
     } catch (_) {
@@ -119,13 +201,24 @@ class WrittleShareService {
     return null;
   }
 
-  /// Opens the native OS Share Sheet (WhatsApp, Telegram, X/Twitter, Instagram Stories, Copy, etc.)
-  static Future<ShareResult> shareStory({
+  /// Formats the link share snippet (Title, Author attribution, and Play Store sanctuary link).
+  static String buildLinkShareText({required StoryModel story}) {
+    return _composeAttribution(story);
+  }
+
+  /// Formats the caption when sharing a visual quote card image file.
+  /// Strictly contains story title, author attribution, and Play Store sanctuary link
+  /// without repeating the quote text (as the quote is already inside the visual card).
+  static String buildImageShareCaption({required StoryModel story}) {
+    return buildLinkShareText(story: story);
+  }
+
+  /// Opens the native OS Share Sheet with direct story link.
+  static Future<ShareResult> shareStoryLink({
     required BuildContext context,
     required StoryModel story,
-    String? selectedQuote,
   }) async {
-    final shareText = buildShareText(story: story, selectedQuote: selectedQuote);
+    final shareText = buildLinkShareText(story: story);
     final cleanTitle = cleanMarkdown(story.title);
     final origin = _getSharePositionOrigin(context);
 
@@ -136,6 +229,38 @@ class WrittleShareService {
         subject: cleanTitle.isNotEmpty ? cleanTitle : 'Writelle Story',
         sharePositionOrigin: origin,
       ),
+    );
+  }
+
+  /// Displays the Share Options modal sheet (Share Link vs. Create Visual Quote Card).
+  static Future<void> showShareOptions(
+    BuildContext context,
+    StoryModel story, {
+    bool isInsideReader = false,
+  }) async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => WrittleShareOptionsSheet(
+        story: story,
+        isInsideReader: isInsideReader,
+      ),
+    );
+  }
+
+  /// Displays the Medium-inspired Quote Card Share Modal Bottom Sheet.
+  static Future<void> showShareModal(
+    BuildContext context,
+    StoryModel story, {
+    String? initialQuote,
+  }) async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) =>
+          WrittleShareModal(story: story, initialQuote: initialQuote),
     );
   }
 }

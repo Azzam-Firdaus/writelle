@@ -6,21 +6,38 @@ import 'package:flutter/rendering.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 
-/// Interactive modal sheet / dialog to crop story cover images to the standard 16:9 ratio.
+/// Interactive modal sheet / dialog to crop images (16:9 for story covers, 1:1 for profile avatars).
 class WrittleImageCropper extends StatefulWidget {
   final File imageFile;
+  final double aspectRatio;
+  final bool isCircle;
+  final String? title;
 
   const WrittleImageCropper({
     super.key,
     required this.imageFile,
+    this.aspectRatio = 16.0 / 9.0,
+    this.isCircle = false,
+    this.title,
   });
 
   /// Opens the crop dialog and returns the cropped [File], or `null` if cancelled.
-  static Future<File?> crop(BuildContext context, {required File imageFile}) {
+  static Future<File?> crop(
+    BuildContext context, {
+    required File imageFile,
+    double aspectRatio = 16.0 / 9.0,
+    bool isCircle = false,
+    String? title,
+  }) {
     return Navigator.of(context).push<File>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (ctx) => WrittleImageCropper(imageFile: imageFile),
+        builder: (ctx) => WrittleImageCropper(
+          imageFile: imageFile,
+          aspectRatio: aspectRatio,
+          isCircle: isCircle,
+          title: title,
+        ),
       ),
     );
   }
@@ -125,8 +142,8 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
         return;
       }
 
-      // Render the repaint boundary at 2.5x pixel ratio for sharp cover quality
-      final ui.Image image = await boundary.toImage(pixelRatio: 2.5);
+      // Render the repaint boundary at 3.0x pixel ratio for sharp cover quality
+      final ui.Image image = await boundary.toImage(pixelRatio: 3.0);
       final ByteData? byteData = await image.toByteData(format: ui.ImageByteFormat.png);
 
       if (byteData == null) {
@@ -136,7 +153,8 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
 
       final buffer = byteData.buffer.asUint8List();
       final tempDir = Directory.systemTemp;
-      final tempFilePath = '${tempDir.path}/writtle_cover_${DateTime.now().millisecondsSinceEpoch}.png';
+      final prefix = widget.aspectRatio == 1.0 ? 'writtle_avatar' : 'writtle_cover';
+      final tempFilePath = '${tempDir.path}/${prefix}_${DateTime.now().millisecondsSinceEpoch}.png';
       final croppedFile = File(tempFilePath);
       await croppedFile.writeAsBytes(buffer);
 
@@ -161,40 +179,58 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
   @override
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
-    final cropWidth = mediaQuery.size.width - 32.0;
-    final cropHeight = cropWidth * (9.0 / 16.0); // 16:9 aspect ratio standard
+    final targetRatio = widget.aspectRatio;
+
+    // Viewport constraints
+    final double maxViewportWidth = mediaQuery.size.width - 32.0;
+    final double maxViewportHeight = mediaQuery.size.height * 0.52;
+
+    double cropWidth;
+    double cropHeight;
+
+    if (targetRatio >= 1.0) {
+      cropWidth = maxViewportWidth;
+      cropHeight = cropWidth / targetRatio;
+      if (cropHeight > maxViewportHeight) {
+        cropHeight = maxViewportHeight;
+        cropWidth = cropHeight * targetRatio;
+      }
+    } else {
+      cropHeight = maxViewportHeight;
+      cropWidth = cropHeight * targetRatio;
+      if (cropWidth > maxViewportWidth) {
+        cropWidth = maxViewportWidth;
+        cropHeight = cropWidth / targetRatio;
+      }
+    }
 
     final double imgW = _imageWidth ?? cropWidth;
     final double imgH = _imageHeight ?? cropHeight;
     final double imgRatio = imgW / imgH;
-    const double targetRatio = 16.0 / 9.0;
 
     double childWidth;
     double childHeight;
 
     if (imgRatio > targetRatio) {
-      // Landscape wider than 16:9
+      // Landscape wider than target ratio
       childHeight = cropHeight;
       childWidth = cropHeight * imgRatio;
     } else {
-      // Portrait or square (taller than 16:9)
+      // Portrait or square (taller than target ratio)
       childWidth = cropWidth;
       childHeight = cropWidth / imgRatio;
     }
 
     if (!_hasInitializedMatrix && !_isLoadingDimensions) {
       _hasInitializedMatrix = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        double initialX = 0.0;
-        double initialY = 0.0;
-        if (childHeight > cropHeight) {
-          initialY = -(childHeight - cropHeight) / 2.0;
-        } else if (childWidth > cropWidth) {
-          initialX = -(childWidth - cropWidth) / 2.0;
-        }
-        _transformationController.value = Matrix4.identity()..setTranslationRaw(initialX, initialY, 0.0);
-      });
+      double initialX = 0.0;
+      double initialY = 0.0;
+      if (childHeight > cropHeight) {
+        initialY = -(childHeight - cropHeight) / 2.0;
+      } else if (childWidth > cropWidth) {
+        initialX = -(childWidth - cropWidth) / 2.0;
+      }
+      _transformationController.value = Matrix4.identity()..setTranslationRaw(initialX, initialY, 0.0);
     }
 
     return Scaffold(
@@ -207,7 +243,7 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
           onPressed: () => Navigator.of(context).pop(null),
         ),
         title: Text(
-          'Crop Cover (16:9)',
+          widget.title ?? (widget.aspectRatio == 1.0 ? 'Crop Profile Photo (1:1)' : 'Crop Cover (16:9)'),
           style: AppTypography.storyHeading.copyWith(
             color: Colors.white,
             fontSize: 18,
@@ -296,11 +332,11 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
                         ),
                       ),
 
-                      // Rule-of-Thirds Grid Overlay
+                      // Rule-of-Thirds Grid & Optional Circular Guide Overlay
                       IgnorePointer(
                         child: CustomPaint(
                           size: Size(cropWidth, cropHeight),
-                          painter: _GridOverlayPainter(),
+                          painter: _GridOverlayPainter(isCircle: widget.isCircle),
                         ),
                       ),
                     ],
@@ -311,7 +347,7 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
 
             const Spacer(),
 
-            // Portrait framing quick shortcuts (Top, Center, Bottom)
+            // Framing quick shortcuts (Top/Center/Bottom for portrait, Left/Center/Right for landscape)
             if (childHeight > cropHeight + 20) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
@@ -323,11 +359,31 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
                       style: TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                     const SizedBox(width: 8),
-                    _buildFramingChip('Atas (Top)', () => _setFraming(childWidth: childWidth, childHeight: childHeight, cropWidth: cropWidth, cropHeight: cropHeight, position: 'top')),
+                    _buildFramingChip('Top', () => _setFraming(childWidth: childWidth, childHeight: childHeight, cropWidth: cropWidth, cropHeight: cropHeight, position: 'top')),
                     const SizedBox(width: 6),
-                    _buildFramingChip('Tengah', () => _setFraming(childWidth: childWidth, childHeight: childHeight, cropWidth: cropWidth, cropHeight: cropHeight, position: 'center')),
+                    _buildFramingChip('Center', () => _setFraming(childWidth: childWidth, childHeight: childHeight, cropWidth: cropWidth, cropHeight: cropHeight, position: 'center')),
                     const SizedBox(width: 6),
-                    _buildFramingChip('Bawah (Bottom)', () => _setFraming(childWidth: childWidth, childHeight: childHeight, cropWidth: cropWidth, cropHeight: cropHeight, position: 'bottom')),
+                    _buildFramingChip('Bottom', () => _setFraming(childWidth: childWidth, childHeight: childHeight, cropWidth: cropWidth, cropHeight: cropHeight, position: 'bottom')),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ] else if (childWidth > cropWidth + 20) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text(
+                      'Framing:',
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildFramingChip('Left', () => _setFraming(childWidth: childWidth, childHeight: childHeight, cropWidth: cropWidth, cropHeight: cropHeight, position: 'left')),
+                    const SizedBox(width: 6),
+                    _buildFramingChip('Center', () => _setFraming(childWidth: childWidth, childHeight: childHeight, cropWidth: cropWidth, cropHeight: cropHeight, position: 'center')),
+                    const SizedBox(width: 6),
+                    _buildFramingChip('Right', () => _setFraming(childWidth: childWidth, childHeight: childHeight, cropWidth: cropWidth, cropHeight: cropHeight, position: 'right')),
                   ],
                 ),
               ),
@@ -336,25 +392,23 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
 
             // Bottom Instructions & Controls
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.pinch, color: Colors.white70, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        childHeight > cropHeight
-                            ? 'Geser atas-bawah untuk memilih framing'
-                            : 'Pinch to zoom & drag to frame',
-                        style: AppTypography.captionMeta.copyWith(
-                          color: Colors.white70,
-                          fontSize: 12.5,
-                        ),
+                  const Icon(Icons.touch_app_outlined, color: Colors.white70, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Drag to adjust framing • Pinch to zoom',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.captionMeta.copyWith(
+                        color: Colors.white70,
+                        fontSize: 12,
                       ),
-                    ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   TextButton.icon(
                     onPressed: () => _resetZoom(
                       childWidth: childWidth,
@@ -362,7 +416,12 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
                       cropWidth: cropWidth,
                       cropHeight: cropHeight,
                     ),
-                    icon: const Icon(Icons.refresh, size: 16, color: Colors.white70),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.refresh, size: 15, color: Colors.white70),
                     label: Text(
                       'Reset',
                       style: AppTypography.captionMeta.copyWith(
@@ -400,8 +459,12 @@ class _WrittleImageCropperState extends State<WrittleImageCropper> {
   }
 }
 
-/// Draws subtle rule-of-thirds grid lines over the 16:9 crop viewport
+/// Draws subtle rule-of-thirds grid lines and optional circular avatar guide over the crop viewport
 class _GridOverlayPainter extends CustomPainter {
+  final bool isCircle;
+
+  const _GridOverlayPainter({this.isCircle = false});
+
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
@@ -417,8 +480,18 @@ class _GridOverlayPainter extends CustomPainter {
     final thirdHeight = size.height / 3.0;
     canvas.drawLine(Offset(0, thirdHeight), Offset(size.width, thirdHeight), paint);
     canvas.drawLine(Offset(0, thirdHeight * 2), Offset(size.width, thirdHeight * 2), paint);
+
+    if (isCircle) {
+      final circlePaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.75)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8;
+      final center = Offset(size.width / 2.0, size.height / 2.0);
+      final radius = (size.width < size.height ? size.width : size.height) / 2.0;
+      canvas.drawCircle(center, radius, circlePaint);
+    }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _GridOverlayPainter oldDelegate) => oldDelegate.isCircle != isCircle;
 }

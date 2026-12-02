@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../main_shell_screen.dart';
+import '../onboarding/onboarding_screen.dart';
 
 /// Serene Editorial Splash Screen displaying official Writelle identity & poetic tagline.
 class SplashScreen extends StatefulWidget {
@@ -35,19 +38,44 @@ class _SplashScreenState extends State<SplashScreen>
 
     // Transition smoothly after 2.3 seconds
     _navigationTimer = Timer(const Duration(milliseconds: 2300), () {
-      _navigateToMain();
+      _navigateToNext();
     });
   }
 
-  void _navigateToMain() {
+  Future<void> _navigateToNext() async {
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
+
+    bool hasSeenOnboarding = false;
+    bool isAlreadyAuthenticated = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      hasSeenOnboarding = prefs.getBool(OnboardingScreen.prefHasSeenOnboarding) ?? false;
+      final cachedUserId = prefs.getString('writtle_last_auth_user_id');
+      if (cachedUserId != null && cachedUserId.trim().isNotEmpty) {
+        isAlreadyAuthenticated = true;
+      }
+    } catch (_) {}
+
+    try {
+      final client = Supabase.instance.client;
+      if (client.auth.currentSession != null || client.auth.currentUser != null) {
+        isAlreadyAuthenticated = true;
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    // Onboarding only appears for first-time guests.
+    // Authenticated users and returning users bypass directly to MainShellScreen.
+    final targetScreen = (hasSeenOnboarding || isAlreadyAuthenticated)
+        ? const MainShellScreen()
+        : const OnboardingScreen();
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 600),
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            const MainShellScreen(),
+        pageBuilder: (context, animation, secondaryAnimation) => targetScreen,
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);
         },
@@ -65,7 +93,7 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: _navigateToMain,
+      onTap: _navigateToNext,
       child: Scaffold(
         backgroundColor: const Color(0xFFF7F4EF), // Warm Parchment Sanctuary
         body: SafeArea(
@@ -75,7 +103,7 @@ class _SplashScreenState extends State<SplashScreen>
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 36.0),
                 child: Image.asset(
-                  'assets/images/splash_screen.png',
+                  'assets/images/logo_light.png',
                   fit: BoxFit.contain,
                   width: double.infinity,
                   alignment: Alignment.center,

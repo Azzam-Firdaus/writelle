@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import 'story_cover_image.dart';
+import 'story_category_label.dart';
 import 'writtle_action_pills.dart';
-import 'writtle_auth_guard.dart';
 import 'writtle_avatar.dart';
 import 'writtle_editorial_content.dart';
 import 'writtle_paper_surface.dart';
+import 'writtle_scoped_action_pills.dart';
 import '../../models/story_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/story_interaction_provider.dart';
 import '../../screens/profile/public_profile_screen.dart';
+import '../../screens/profile/widgets/profile_admin_badge.dart';
 
 /// Redesigned Editorial Story Card matching modern literary feed standards (Image 2).
 /// Features:
@@ -24,6 +28,7 @@ class StoryCard extends StatelessWidget {
   final VoidCallback? onBookmarkToggle;
   final Widget? trailing;
   final VoidCallback? onLikeTap;
+  final VoidCallback? onCommentTap;
   final bool? showBookmark;
   final bool showActions;
   final bool? isAuthenticated;
@@ -35,6 +40,7 @@ class StoryCard extends StatelessWidget {
     this.onBookmarkTap,
     this.onBookmarkToggle,
     this.onLikeTap,
+    this.onCommentTap,
     this.showBookmark,
     this.showActions = true,
     this.isAuthenticated,
@@ -61,7 +67,11 @@ class StoryCard extends StatelessWidget {
                   color: AppColors.surfaceWarmColor(context),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.shield_outlined, color: AppColors.textSecondaryColor(context), size: 26),
+                child: Icon(
+                  Icons.shield_outlined,
+                  color: AppColors.textSecondaryColor(context),
+                  size: 26,
+                ),
               ),
               const SizedBox(height: 14),
               Text(
@@ -76,7 +86,10 @@ class StoryCard extends StatelessWidget {
               Text(
                 'This author chose to share this tale under a cloak of quiet silence. Their identity remains sheltered in Writtle.',
                 textAlign: TextAlign.center,
-                style: AppTypography.uiBody.copyWith(color: AppColors.textSecondaryColor(context), height: 1.45),
+                style: AppTypography.uiBody.copyWith(
+                  color: AppColors.textSecondaryColor(context),
+                  height: 1.45,
+                ),
               ),
               const SizedBox(height: 16),
             ],
@@ -98,8 +111,8 @@ class StoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final readingTime = story.readingTime;
-    final hasCover = story.coverUrl != null && story.coverUrl!.trim().isNotEmpty;
+    final hasCover =
+        story.coverUrl != null && story.coverUrl!.trim().isNotEmpty;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     bool isAuth = isAuthenticated ?? false;
@@ -108,12 +121,10 @@ class StoryCard extends StatelessWidget {
         final container = ProviderScope.containerOf(context, listen: false);
         isAuth = container.read(isAuthenticatedProvider);
       } catch (_) {
-        isAuth = true; // Fallback for standalone widget tests without ProviderScope
+        isAuth =
+            true; // Fallback for standalone widget tests without ProviderScope
       }
     }
-
-    // Determine whether to display the bookmark pill:
-    final bool shouldDisplayBookmark = showActions && (showBookmark ?? (onBookmarkTap != null || onBookmarkToggle != null));
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.5),
@@ -138,7 +149,9 @@ class StoryCard extends StatelessWidget {
                         if (story.isAnonymous)
                           CircleAvatar(
                             radius: 11,
-                            backgroundColor: AppColors.warmSand.withValues(alpha: isDark ? 0.3 : 0.6),
+                            backgroundColor: AppColors.warmSand.withValues(
+                              alpha: isDark ? 0.3 : 0.6,
+                            ),
                             child: const Icon(
                               Icons.shield_outlined,
                               size: 13,
@@ -149,7 +162,9 @@ class StoryCard extends StatelessWidget {
                           WrittleAvatar(
                             avatarUrl: story.authorAvatarUrl,
                             radius: 11,
-                            fallbackInitial: story.authorName.isNotEmpty ? story.authorName[0] : 'W',
+                            fallbackInitial: story.authorName.isNotEmpty
+                                ? story.authorName[0]
+                                : 'W',
                           ),
                         const SizedBox(width: 8),
                         Flexible(
@@ -164,34 +179,21 @@ class StoryCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (!story.isAnonymous && story.authorIsAdmin) ...[
+                          const SizedBox(width: 4),
+                          const ProfileAdminBadge(),
+                        ],
                       ],
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
 
-                // Category Badge (Editorial refined kicker badge)
+                // Category as quiet editorial metadata
                 if (story.categoryName.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                    decoration: BoxDecoration(
-                      color: AppColors.burntSienna.withValues(alpha: isDark ? 0.14 : 0.07),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: AppColors.burntSienna.withValues(alpha: isDark ? 0.30 : 0.18),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Text(
-                      story.categoryName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.kicker.copyWith(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 112),
+                    child: StoryCategoryLabel(categoryName: story.categoryName),
                   ),
 
                 if (trailing != null) ...[
@@ -264,85 +266,66 @@ class StoryCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            // 3. Bottom Row: Reading Time Badge & Like/Bookmark Stats
+            // 3. Bottom Row: Reads Count & Like/Bookmark Stats
             Row(
               children: [
-                // Reading Time Meta
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.schedule,
-                      size: 11.5,
+                      Icons.remove_red_eye_outlined,
+                      size: 13,
                       color: AppColors.textSecondaryColor(context),
                     ),
                     const SizedBox(width: 4),
-                    Text(
-                      readingTime,
-                      style: AppTypography.captionMeta.copyWith(
-                        fontSize: 11,
-                        color: AppColors.textSecondaryColor(context),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
+                    _ScopedReadsCount(story: story),
                   ],
                 ),
                 const SizedBox(width: 8),
                 const Spacer(),
-
-                // Action buttons (only shown if showActions is true, e.g. hidden on drafts)
                 if (showActions)
                   Flexible(
                     child: Align(
                       alignment: Alignment.centerRight,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () {}, // Blocks tap propagation to outer card InkWell
+                        onTap: () {},
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerRight,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // Interactive Like Pill with Bouncy Heart Animation
-                              WrittleLikePill(
-                                key: ValueKey('like_${story.id}'),
-                                isLiked: story.isLiked,
-                                likesCount: story.likesCount,
-                                onBeforeTap: () => isAuth,
-                                onTap: () {
-                                  if (!isAuth) {
-                                    WrittleAuthGuard.showAuthPrompt(
-                                      context,
-                                      title: 'Like Story',
-                                      message: 'Please sign in or create an account to like this story.',
-                                    );
-                                    return;
-                                  }
-                                  onLikeTap?.call();
-                                },
-                                isCompact: true,
+                              WrittleScopedLikePill(
+                                story: story,
+                                isAuth: isAuth,
+                                onLikeTap: onLikeTap,
+                                keyPrefix: 'like_',
+                                iconSize: 13,
+                                countFontSize: 11,
+                                compactWidth: 30,
+                                compactHeight: 30,
                               ),
-
-                              // Optional Bookmark Pill (only shown when requested or on keepsakes screen)
-                              if (shouldDisplayBookmark && (onBookmarkTap != null || onBookmarkToggle != null)) ...[
-                                const SizedBox(width: 6),
-                                WrittleBookmarkPill(
-                                  key: ValueKey('bookmark_${story.id}'),
-                                  isBookmarked: story.isBookmarked,
-                                  onBeforeTap: () => isAuth,
-                                  onTap: () {
-                                    if (!isAuth) {
-                                      WrittleAuthGuard.showAuthPrompt(
-                                        context,
-                                        title: 'Save to Keepsakes',
-                                        message: 'Please sign in or create an account to preserve this story in your keepsakes.',
-                                      );
-                                      return;
-                                    }
-                                    (onBookmarkTap ?? onBookmarkToggle)?.call();
-                                  },
-                                  isCompact: true,
+                              if (onCommentTap != null) ...[
+                                const SizedBox(width: 5),
+                                WrittleCommentPill(
+                                  onTap: onCommentTap,
+                                  iconSize: 14,
+                                  width: 30,
+                                  height: 30,
+                                ),
+                              ],
+                              if (showBookmark ?? true) ...[
+                                const SizedBox(width: 5),
+                                WrittleScopedBookmarkPill(
+                                  story: story,
+                                  isAuth: isAuth,
+                                  onBookmarkTap: onBookmarkTap,
+                                  onBookmarkToggle: onBookmarkToggle,
+                                  keyPrefix: 'bookmark_',
+                                  iconSize: 14,
+                                  compactWidth: 30,
+                                  compactHeight: 30,
                                 ),
                               ],
                             ],
@@ -356,6 +339,53 @@ class StoryCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ScopedReadsCount extends StatelessWidget {
+  final StoryModel story;
+  const _ScopedReadsCount({required this.story});
+
+  @override
+  Widget build(BuildContext context) {
+    bool hasProviderScope = false;
+    try {
+      ProviderScope.containerOf(context, listen: false);
+      hasProviderScope = true;
+    } catch (_) {
+      hasProviderScope = false;
+    }
+
+    if (!hasProviderScope) {
+      return Text(
+        story.readsFormatted,
+        style: AppTypography.captionMeta.copyWith(
+          fontSize: 11,
+          color: AppColors.textSecondaryColor(context),
+          fontWeight: FontWeight.w500,
+        ),
+      );
+    }
+
+    return Consumer(
+      builder: (context, ref, _) {
+        final views = ref.watch(
+          storyInteractionProvider.select(
+            (m) => m[story.id]?.viewsCount ?? story.viewsCount,
+          ),
+        );
+        final effectiveStory = story.copyWith(viewsCount: views);
+
+        return Text(
+          effectiveStory.readsFormatted,
+          style: AppTypography.captionMeta.copyWith(
+            fontSize: 11,
+            color: AppColors.textSecondaryColor(context),
+            fontWeight: FontWeight.w500,
+          ),
+        );
+      },
     );
   }
 }

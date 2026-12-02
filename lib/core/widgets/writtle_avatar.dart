@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../cache/writtle_image_cache.dart';
 import '../theme/app_colors.dart';
 
 /// Resolves an avatar image source from:
@@ -36,8 +37,13 @@ ImageProvider? getWrittleImageProvider(String? imagePathOrUrl) {
     } catch (_) {}
   }
 
-  // 3. Remote Network URL
+  // 3. Remote Network URL with Instagram-style persistent disk cache
   if (clean.startsWith('http://') || clean.startsWith('https://')) {
+    final cached = WrittleImageCache.getCachedFile(clean);
+    if (cached != null) {
+      return FileImage(cached);
+    }
+    WrittleImageCache.fetchAndCache(clean);
     return NetworkImage(clean);
   }
 

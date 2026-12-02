@@ -1,5 +1,5 @@
 /// User profile model representing pseudonymous identity and platform roles.
-/// Ref: docs/DATABASE_AND_API.md
+/// Ref: docs/technical/DATABASE_AND_API.md
 class UserProfileModel {
   final String id;
   final String penName;

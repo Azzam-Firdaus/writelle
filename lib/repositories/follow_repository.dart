@@ -1,13 +1,19 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/services/connectivity_service.dart';
+import '../core/services/offline_sync_service.dart';
 import '../models/user_profile_model.dart';
 import '../providers/auth_provider.dart';
 
-/// In-memory and Supabase-synced repository for managing follows.
-/// Supports real-time local cache with graceful remote Supabase persistence.
+/// In-memory, SharedPreferences-cached, and Supabase-synced repository for managing follows.
+/// Supports resilient offline caching that survives app restarts with graceful remote Supabase persistence.
 class FollowRepository {
   final SupabaseClient? _supabase;
+
+  static const String _prefFollowingPrefix = 'writtle_following_';
+  static const String _prefFollowersPrefix = 'writtle_followers_';
 
   // In-memory cache for fast, reactive, offline-friendly follow relationships
   // Key: followerId -> Set of followingIds
@@ -39,7 +45,7 @@ class FollowRepository {
             .eq('follower_id', followerId)
             .eq('following_id', followingId)
             .maybeSingle()
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(seconds: 8));
 
         final isF = res != null;
         _updateLocalCache(followerId, followingId, isF);
@@ -49,10 +55,13 @@ class FollowRepository {
       }
     }
 
-    // 2. Fallback to local cache
+    // 2. Fallback to memory cache
     final cached = _followingMap[followerId]?.contains(followingId);
     if (cached != null) return cached;
-    return false;
+
+    // 3. Fallback to persistent SharedPreferences
+    final persisted = await _loadFollowingFromPrefs(followerId);
+    return persisted.contains(followingId);
   }
 
   /// Follow a user
@@ -62,19 +71,39 @@ class FollowRepository {
   }) async {
     if (followerId == followingId) return;
 
-    // Update local cache immediately
+    // 1. Update local cache and persistent SharedPreferences immediately
     _updateLocalCache(followerId, followingId, true);
 
-    // Try remote persistence if table exists
-    if (_supabase != null) {
+    // 2. Try remote persistence if online
+    bool remoteSuccess = false;
+    if (_supabase != null && WrittleConnectivityService.instance.isOnline) {
       try {
-        await _supabase.from('follows').insert({
+        await _supabase.from('follows').upsert({
           'follower_id': followerId,
           'following_id': followingId,
-        }).timeout(const Duration(seconds: 4));
+        }, onConflict: 'follower_id,following_id').timeout(const Duration(seconds: 8));
+        remoteSuccess = true;
       } catch (e) {
-        debugPrint('[FollowRepository] Remote follow insert fallback: $e');
+        debugPrint('[FollowRepository] Remote follow upsert fallback: $e');
+        try {
+          await _supabase.from('follows').insert({
+            'follower_id': followerId,
+            'following_id': followingId,
+          }).timeout(const Duration(seconds: 8));
+          remoteSuccess = true;
+        } catch (e2) {
+          debugPrint('[FollowRepository] Remote follow insert fallback: $e2');
+        }
       }
+    }
+
+    // 3. If offline or remote failed, enqueue for background sync
+    if (!remoteSuccess) {
+      OfflineSyncService.instance.enqueueFollow(
+        followerId: followerId,
+        followingId: followingId,
+        isFollowing: true,
+      );
     }
   }
 
@@ -83,21 +112,32 @@ class FollowRepository {
     required String followerId,
     required String followingId,
   }) async {
-    // Update local cache immediately
+    // 1. Update local cache and persistent SharedPreferences immediately
     _updateLocalCache(followerId, followingId, false);
 
-    // Try remote persistence if table exists
-    if (_supabase != null) {
+    // 2. Try remote persistence if online
+    bool remoteSuccess = false;
+    if (_supabase != null && WrittleConnectivityService.instance.isOnline) {
       try {
         await _supabase
             .from('follows')
             .delete()
             .eq('follower_id', followerId)
             .eq('following_id', followingId)
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(seconds: 8));
+        remoteSuccess = true;
       } catch (e) {
         debugPrint('[FollowRepository] Remote follow delete fallback: $e');
       }
+    }
+
+    // 3. If offline or remote failed, enqueue for background sync
+    if (!remoteSuccess) {
+      OfflineSyncService.instance.enqueueFollow(
+        followerId: followerId,
+        followingId: followingId,
+        isFollowing: false,
+      );
     }
   }
 
@@ -107,15 +147,22 @@ class FollowRepository {
       try {
         final res = await _supabase
             .from('follows')
-            .select('id')
+            .select('follower_id')
             .eq('following_id', userId)
-            .timeout(const Duration(seconds: 4));
-        return (res as List).length;
+            .timeout(const Duration(seconds: 8));
+        final ids = (res as List)
+            .map((e) => e['follower_id']?.toString())
+            .whereType<String>()
+            .toSet();
+        _followersMap[userId] = ids;
+        _saveFollowersToPrefs(userId, ids);
+        return ids.length;
       } catch (e) {
         debugPrint('[FollowRepository.getFollowersCount] notice: $e');
       }
     }
-    return _followersMap[userId]?.length ?? 0;
+    final local = await _loadFollowersFromPrefs(userId);
+    return local.length;
   }
 
   /// Gets total following count for a user (Following)
@@ -124,15 +171,22 @@ class FollowRepository {
       try {
         final res = await _supabase
             .from('follows')
-            .select('id')
+            .select('following_id')
             .eq('follower_id', userId)
-            .timeout(const Duration(seconds: 4));
-        return (res as List).length;
+            .timeout(const Duration(seconds: 8));
+        final ids = (res as List)
+            .map((e) => e['following_id']?.toString())
+            .whereType<String>()
+            .toSet();
+        _followingMap[userId] = ids;
+        _saveFollowingToPrefs(userId, ids);
+        return ids.length;
       } catch (e) {
         debugPrint('[FollowRepository.getFollowingCount] notice: $e');
       }
     }
-    return _followingMap[userId]?.length ?? 0;
+    final local = await _loadFollowingFromPrefs(userId);
+    return local.length;
   }
 
   /// Gets list of user profiles who are following [userId] (Readers)
@@ -145,7 +199,8 @@ class FollowRepository {
         final res = await _supabase
             .from('follows')
             .select('follower_id')
-            .eq('following_id', userId);
+            .eq('following_id', userId)
+            .timeout(const Duration(seconds: 8));
         final remoteIds = <String>{};
         for (final row in (res as List)) {
           final id = row['follower_id']?.toString();
@@ -154,17 +209,16 @@ class FollowRepository {
           }
         }
         _followersMap[userId] = remoteIds;
+        _saveFollowersToPrefs(userId, remoteIds);
         followerIds.addAll(remoteIds);
       } catch (e) {
         debugPrint('[FollowRepository] Supabase getFollowers query notice: $e');
-        if (_followersMap.containsKey(userId)) {
-          followerIds.addAll(_followersMap[userId]!);
-        }
       }
-    } else {
-      if (_followersMap.containsKey(userId)) {
-        followerIds.addAll(_followersMap[userId]!);
-      }
+    }
+
+    if (followerIds.isEmpty) {
+      final persisted = await _loadFollowersFromPrefs(userId);
+      followerIds.addAll(persisted);
     }
 
     if (followerIds.isEmpty) return [];
@@ -182,7 +236,8 @@ class FollowRepository {
         final res = await _supabase
             .from('follows')
             .select('following_id')
-            .eq('follower_id', userId);
+            .eq('follower_id', userId)
+            .timeout(const Duration(seconds: 8));
         final remoteIds = <String>{};
         for (final row in (res as List)) {
           final id = row['following_id']?.toString();
@@ -191,17 +246,16 @@ class FollowRepository {
           }
         }
         _followingMap[userId] = remoteIds;
+        _saveFollowingToPrefs(userId, remoteIds);
         followingIds.addAll(remoteIds);
       } catch (e) {
         debugPrint('[FollowRepository] Supabase getFollowing query notice: $e');
-        if (_followingMap.containsKey(userId)) {
-          followingIds.addAll(_followingMap[userId]!);
-        }
       }
-    } else {
-      if (_followingMap.containsKey(userId)) {
-        followingIds.addAll(_followingMap[userId]!);
-      }
+    }
+
+    if (followingIds.isEmpty) {
+      final persisted = await _loadFollowingFromPrefs(userId);
+      followingIds.addAll(persisted);
     }
 
     if (followingIds.isEmpty) return [];
@@ -212,52 +266,69 @@ class FollowRepository {
   Future<List<UserProfileModel>> _fetchProfilesByIds(List<String> ids) async {
     if (ids.isEmpty) return [];
 
-    final Map<String, UserProfileModel> foundProfiles = {};
+    final client = _supabase;
+    return FollowRepository.fetchProfilesByIdsWithBatches(
+      ids: ids,
+      fetchBatch: client == null
+          ? null
+          : (batchIds) async {
+              final res = await client
+                  .from('profiles')
+                  .select()
+                  .inFilter('id', batchIds);
+              return res as List;
+            },
+    );
+  }
 
-    if (_supabase != null) {
+  /// Resolves profiles for [ids] with at most two batch queries: one for every
+  /// requested id, then a single retry for the ids the first batch missed.
+  ///
+  /// Results are returned in the exact order of [ids]. Any id still unresolved
+  /// after the retry keeps the original placeholder profile so the caller shape
+  /// and UI stay stable. When [fetchBatch] is null (no Supabase client) no query
+  /// runs and every id falls back to a placeholder.
+  @visibleForTesting
+  static Future<List<UserProfileModel>> fetchProfilesByIdsWithBatches({
+    required List<String> ids,
+    required Future<List<dynamic>> Function(List<String> batchIds)? fetchBatch,
+  }) async {
+    final foundProfiles = <String, UserProfileModel>{};
+
+    Future<void> collect(List<String> batchIds) async {
+      if (fetchBatch == null || batchIds.isEmpty) return;
       try {
-        final res = await _supabase
-            .from('profiles')
-            .select()
-            .inFilter('id', ids);
-        for (final row in (res as List)) {
+        final rows = await fetchBatch(batchIds);
+        for (final row in rows) {
           try {
-            final model = UserProfileModel.fromMap(Map<String, dynamic>.from(row as Map));
+            final model = UserProfileModel.fromMap(
+              Map<String, dynamic>.from(row as Map),
+            );
             foundProfiles[model.id] = model;
           } catch (e) {
             debugPrint('[FollowRepository] Profile parse error: $e');
           }
         }
       } catch (e) {
-        debugPrint('[FollowRepository] Fetch profiles inFilter notice: $e');
-      }
-
-      // If inFilter missed any profile (e.g. filter query issues), query individually
-      for (final id in ids) {
-        if (!foundProfiles.containsKey(id)) {
-          try {
-            final singleRes = await _supabase
-                .from('profiles')
-                .select()
-                .eq('id', id)
-                .maybeSingle();
-            if (singleRes != null) {
-              final model = UserProfileModel.fromMap(Map<String, dynamic>.from(singleRes as Map));
-              foundProfiles[model.id] = model;
-            }
-          } catch (e) {
-            debugPrint('[FollowRepository] Single profile fetch error for $id: $e');
-          }
-        }
+        debugPrint('[FollowRepository] Fetch profiles batch notice: $e');
       }
     }
 
+    await collect(ids);
+    final missingIds = ids
+        .where((id) => !foundProfiles.containsKey(id))
+        .toList(growable: false);
+    await collect(missingIds);
+
     // Preserve the original ordering of incoming IDs with graceful fallback
     final List<UserProfileModel> result = [];
+    var placeholderCount = 0;
     for (final id in ids) {
-      if (foundProfiles.containsKey(id)) {
-        result.add(foundProfiles[id]!);
+      final profile = foundProfiles[id];
+      if (profile != null) {
+        result.add(profile);
       } else {
+        placeholderCount++;
         result.add(UserProfileModel(
           id: id,
           penName: 'Author_${id.length > 6 ? id.substring(0, 6) : id}',
@@ -266,6 +337,13 @@ class FollowRepository {
           updatedAt: DateTime.now(),
         ));
       }
+    }
+
+    if (placeholderCount > 0) {
+      debugPrint(
+        '[FollowRepository] Placeholder profiles used for unresolved members: '
+        '$placeholderCount of ${ids.length}',
+      );
     }
 
     return result;
@@ -282,6 +360,83 @@ class FollowRepository {
       _followingMap[followerId]!.remove(followingId);
       _followersMap[followingId]!.remove(followerId);
     }
+
+    _persistFollowChange(followerId, followingId, isFollowing);
+  }
+
+  static Future<SharedPreferences?> _getPrefs() async {
+    try {
+      return await SharedPreferences.getInstance().timeout(const Duration(milliseconds: 300));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _persistFollowChange(String followerId, String followingId, bool isFollowing) async {
+    try {
+      final prefs = await _getPrefs();
+      if (prefs == null) return;
+      final followingKey = '$_prefFollowingPrefix$followerId';
+      final followersKey = '$_prefFollowersPrefix$followingId';
+
+      final currentFollowing = (prefs.getStringList(followingKey) ?? []).toSet();
+      final currentFollowers = (prefs.getStringList(followersKey) ?? []).toSet();
+
+      if (isFollowing) {
+        currentFollowing.add(followingId);
+        currentFollowers.add(followerId);
+      } else {
+        currentFollowing.remove(followingId);
+        currentFollowers.remove(followerId);
+      }
+
+      await Future.wait([
+        prefs.setStringList(followingKey, currentFollowing.toList()),
+        prefs.setStringList(followersKey, currentFollowers.toList()),
+      ]);
+    } catch (_) {}
+  }
+
+  static Future<void> _saveFollowingToPrefs(String userId, Set<String> ids) async {
+    try {
+      final prefs = await _getPrefs();
+      if (prefs == null) return;
+      await prefs.setStringList('$_prefFollowingPrefix$userId', ids.toList());
+    } catch (_) {}
+  }
+
+  static Future<void> _saveFollowersToPrefs(String userId, Set<String> ids) async {
+    try {
+      final prefs = await _getPrefs();
+      if (prefs == null) return;
+      await prefs.setStringList('$_prefFollowersPrefix$userId', ids.toList());
+    } catch (_) {}
+  }
+
+  static Future<Set<String>> _loadFollowingFromPrefs(String userId) async {
+    try {
+      final prefs = await _getPrefs();
+      if (prefs == null) return _followingMap[userId] ?? {};
+      final list = prefs.getStringList('$_prefFollowingPrefix$userId');
+      if (list != null) {
+        _followingMap[userId] = list.toSet();
+        return _followingMap[userId]!;
+      }
+    } catch (_) {}
+    return _followingMap[userId] ?? {};
+  }
+
+  static Future<Set<String>> _loadFollowersFromPrefs(String userId) async {
+    try {
+      final prefs = await _getPrefs();
+      if (prefs == null) return _followersMap[userId] ?? {};
+      final list = prefs.getStringList('$_prefFollowersPrefix$userId');
+      if (list != null) {
+        _followersMap[userId] = list.toSet();
+        return _followersMap[userId]!;
+      }
+    } catch (_) {}
+    return _followersMap[userId] ?? {};
   }
 }
 

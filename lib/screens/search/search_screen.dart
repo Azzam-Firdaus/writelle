@@ -1,19 +1,26 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
-import '../../core/widgets/category_chip.dart';
+import '../../core/utils/follow_toggle_action.dart';
 import '../../core/widgets/empty_state_widget.dart';
 import '../../core/widgets/story_card.dart';
 import '../../core/widgets/writtle_ambient_background.dart';
-import '../../core/widgets/writtle_auth_guard.dart';
 import '../../core/widgets/writtle_avatar.dart';
 import '../../core/widgets/writtle_paper_surface.dart';
+import '../../core/widgets/writtle_story_skeleton.dart';
+import '../profile/widgets/profile_admin_badge.dart';
+import '../profile/widgets/profile_follow_button.dart';
+import '../../models/category_model.dart';
 import '../../models/story_model.dart';
 import '../../models/user_profile_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/feed_provider.dart';
+import '../../providers/story_interaction_provider.dart';
 import '../../repositories/follow_repository.dart';
 import '../../repositories/story_repository.dart';
 import '../profile/public_profile_screen.dart';
@@ -30,7 +37,6 @@ enum SearchScope {
 
 enum StorySortOption {
   latest('Newest'),
-  popular('Most Revered'),
   mostLiked('Most Beloved');
 
   final String label;
@@ -73,9 +79,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(storyInteractionProvider);
     final storiesAsync = ref.watch(exploreStoriesProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
-    final categories = (categoriesAsync.value != null && categoriesAsync.value!.isNotEmpty)
+    final categories =
+        (categoriesAsync.value != null && categoriesAsync.value!.isNotEmpty)
         ? categoriesAsync.value!
         : StoryRepository.defaultCategories;
 
@@ -89,7 +97,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           scrolledUnderElevation: 0,
           leading: Navigator.canPop(context)
               ? IconButton(
-                  icon: Icon(Icons.arrow_back_ios_new, size: 18, color: AppColors.textPrimaryColor(context)),
+                  icon: Icon(
+                    Icons.arrow_back_ios_new,
+                    size: 18,
+                    color: AppColors.textPrimaryColor(context),
+                  ),
                   onPressed: () => Navigator.of(context).pop(),
                 )
               : null,
@@ -116,7 +128,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
               child: WrittlePaperSurface(
                 variant: PaperSurfaceVariant.white,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 2,
+                ),
                 borderRadius: 14,
                 child: TextField(
                   controller: _searchController,
@@ -131,7 +146,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       color: AppColors.textTertiaryColor(context),
                       fontSize: 13.5,
                     ),
-                    prefixIcon: const Icon(Icons.search, color: AppColors.burntSienna, size: 20),
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: AppColors.burntSienna,
+                      size: 20,
+                    ),
                     suffixIcon: _searchController.text.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.close, size: 16),
@@ -159,12 +178,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       onTap: () => setState(() => _selectedScope = scope),
                       borderRadius: BorderRadius.circular(20),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
                         decoration: BoxDecoration(
-                          color: isSelected ? AppColors.burntSienna : AppColors.softParchment,
+                          color: isSelected
+                              ? AppColors.burntSienna
+                              : AppColors.softParchment,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: isSelected ? AppColors.burntSienna : AppColors.borderLight,
+                            color: isSelected
+                                ? AppColors.burntSienna
+                                : AppColors.borderLight,
                           ),
                         ),
                         child: Row(
@@ -173,15 +199,21 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             Icon(
                               scope.icon,
                               size: 14,
-                              color: isSelected ? Colors.white : AppColors.textPrimaryColor(context),
+                              color: isSelected
+                                  ? Colors.white
+                                  : AppColors.textPrimaryColor(context),
                             ),
                             const SizedBox(width: 6),
                             Text(
                               scope.label,
                               style: AppTypography.captionMeta.copyWith(
                                 fontSize: 12,
-                                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                                color: isSelected ? Colors.white : AppColors.textPrimaryColor(context),
+                                fontWeight: isSelected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                color: isSelected
+                                    ? Colors.white
+                                    : AppColors.textPrimaryColor(context),
                               ),
                             ),
                           ],
@@ -194,86 +226,63 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ),
 
             if (_selectedScope == SearchScope.stories) ...[
-              // 3. Category Filter Chips (Identical to Home feed)
+              // 3. Compact Sort & Category Filter Row
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4.0),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  child: Row(
-                    children: [
-                      CategoryChip(
-                        label: 'All Tales',
-                        isSelected: _selectedCategorySlug == 'all',
-                        onTap: () {
-                          setState(() => _selectedCategorySlug = 'all');
-                        },
-                      ),
-                      ...categories.map(
-                        (cat) => CategoryChip(
-                          label: cat.name,
-                          isSelected: _selectedCategorySlug == cat.slug,
-                          onTap: () {
-                            setState(() => _selectedCategorySlug = cat.slug);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18.0,
+                  vertical: 4.0,
                 ),
-              ),
-
-              // 4. Sort Options (Horizontal Literary Pills)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 4.0),
-                child: Row(
-                  children: [
-                    Text(
-                      'ORDER:',
-                      style: AppTypography.kicker.copyWith(
-                        color: AppColors.textTertiaryColor(context),
-                        fontSize: 10,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          children: StorySortOption.values.map((sort) {
-                            final isSelected = _selectedSort == sort;
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 6.0),
-                              child: InkWell(
-                                onTap: () => setState(() => _selectedSort = sort),
-                                borderRadius: BorderRadius.circular(16),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: isSelected ? AppColors.espresso : AppColors.softParchment,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: isSelected ? AppColors.espresso : AppColors.borderLight,
-                                    ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    child: Row(
+                      children: [
+                        ...StorySortOption.values.map((sort) {
+                          final isSelected = _selectedSort == sort;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6.0),
+                            child: InkWell(
+                              onTap: () => setState(() => _selectedSort = sort),
+                              borderRadius: BorderRadius.circular(16),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? AppColors.espresso
+                                      : AppColors.softParchment,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? AppColors.espresso
+                                        : AppColors.borderLight,
                                   ),
-                                  child: Text(
-                                    sort.label,
-                                    style: AppTypography.captionMeta.copyWith(
-                                      fontSize: 11,
-                                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                                      color: isSelected ? Colors.white : AppColors.textPrimaryColor(context),
-                                    ),
+                                ),
+                                child: Text(
+                                  sort.label,
+                                  style: AppTypography.captionMeta.copyWith(
+                                    fontSize: 11,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : AppColors.textPrimaryColor(context),
                                   ),
                                 ),
                               ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
+                            ),
+                          );
+                        }),
+                        const SizedBox(width: 4),
+                        _buildCategoryDropdown(context, categories),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(height: 6),
@@ -297,26 +306,235 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
-  Widget _buildStoriesContent(AsyncValue<List<StoryModel>> storiesAsync) {
-    return storiesAsync.when(
-      loading: () => const Center(
-        child: Padding(
-          padding: EdgeInsets.all(32.0),
-          child: CircularProgressIndicator(color: AppColors.burntSienna),
+  Widget _buildCategoryDropdown(
+    BuildContext context,
+    List<CategoryModel> categories,
+  ) {
+    final isCustomActive = _selectedCategorySlug != 'all';
+    final activeCat = categories.cast<CategoryModel?>().firstWhere(
+      (c) => c?.slug.toLowerCase() == _selectedCategorySlug.toLowerCase(),
+      orElse: () => null,
+    );
+    final activeName =
+        activeCat?.name ??
+        (_selectedCategorySlug == 'all'
+            ? 'All Categories'
+            : _selectedCategorySlug);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PopupMenuButton<String>(
+          tooltip: 'Select Category',
+          initialValue: _selectedCategorySlug,
+          color: AppColors.surface(context),
+          elevation: 6,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: AppColors.borderColor(context).withValues(alpha: 0.5),
+            ),
+          ),
+          onSelected: (slug) {
+            HapticFeedback.lightImpact();
+            setState(() => _selectedCategorySlug = slug);
+          },
+          itemBuilder: (ctx) => [
+            PopupMenuItem<String>(
+              value: 'all',
+              height: 38,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.all_inclusive_rounded,
+                    size: 16,
+                    color: _selectedCategorySlug == 'all'
+                        ? AppColors.burntSienna
+                        : AppColors.mutedCocoa,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'All Categories',
+                      style: AppTypography.captionMeta.copyWith(
+                        fontSize: 12.5,
+                        fontWeight: _selectedCategorySlug == 'all'
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: _selectedCategorySlug == 'all'
+                            ? AppColors.burntSienna
+                            : AppColors.textPrimaryColor(context),
+                      ),
+                    ),
+                  ),
+                  if (_selectedCategorySlug == 'all')
+                    const Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: AppColors.burntSienna,
+                    ),
+                ],
+              ),
+            ),
+            if (categories.isNotEmpty) const PopupMenuDivider(height: 8),
+            ...categories.map((cat) {
+              final isSelected =
+                  _selectedCategorySlug.toLowerCase() == cat.slug.toLowerCase();
+              return PopupMenuItem<String>(
+                value: cat.slug,
+                height: 38,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        cat.name,
+                        style: AppTypography.captionMeta.copyWith(
+                          fontSize: 12.5,
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: isSelected
+                              ? AppColors.burntSienna
+                              : AppColors.textPrimaryColor(context),
+                        ),
+                      ),
+                    ),
+                    if (isSelected)
+                      const Icon(
+                        Icons.check_rounded,
+                        size: 16,
+                        color: AppColors.burntSienna,
+                      ),
+                  ],
+                ),
+              );
+            }),
+          ],
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: isCustomActive
+                  ? AppColors.burntSienna
+                  : AppColors.softParchment,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isCustomActive
+                    ? AppColors.burntSienna
+                    : AppColors.borderLight,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  activeName,
+                  style: AppTypography.captionMeta.copyWith(
+                    fontSize: 11,
+                    fontWeight: isCustomActive
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                    color: isCustomActive
+                        ? Colors.white
+                        : AppColors.textPrimaryColor(context),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 15,
+                  color: isCustomActive
+                      ? Colors.white
+                      : AppColors.textSecondaryColor(context),
+                ),
+              ],
+            ),
+          ),
         ),
+        if (isCustomActive) ...[
+          const SizedBox(width: 4),
+          InkWell(
+            onTap: () {
+              HapticFeedback.lightImpact();
+              setState(() => _selectedCategorySlug = 'all');
+            },
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: AppColors.burntSienna.withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.close,
+                size: 11,
+                color: AppColors.burntSienna,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildStoriesContent(AsyncValue<List<StoryModel>> storiesAsync) {
+    final interactionNotifier = ref.read(storyInteractionProvider.notifier);
+    return storiesAsync.when(
+      skipLoadingOnReload: true,
+      loading: () => const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12.0),
+        child: WrittleStorySkeleton(count: 3),
       ),
       error: (err, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24.0),
-          child: Text('Could not load chronicles: $err'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Sanctuary chronicles are momentarily quiet.',
+                textAlign: TextAlign.center,
+                style: AppTypography.storyHeading.copyWith(
+                  fontSize: 16,
+                  color: AppColors.textPrimaryColor(context),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Please check your network connection and reload.',
+                textAlign: TextAlign.center,
+                style: AppTypography.captionMeta.copyWith(
+                  color: AppColors.textSecondaryColor(context),
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                onPressed: () => ref.refresh(exploreStoriesProvider),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Reload'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.burntSienna,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       data: (allStories) {
         final query = _searchController.text.trim().toLowerCase();
 
-        var filtered = allStories.where((s) {
+        // 1. Deduplicate by unique story ID to guarantee no duplicate cards or buttons
+        final seenIds = <String>{};
+        final uniqueStories = allStories
+            .where((s) => seenIds.add(s.id))
+            .toList();
+
+        var filtered = uniqueStories.where((s) {
           if (_selectedCategorySlug != 'all' &&
-              s.categorySlug.toLowerCase() != _selectedCategorySlug.toLowerCase()) {
+              s.categorySlug.toLowerCase() !=
+                  _selectedCategorySlug.toLowerCase()) {
             return false;
           }
           if (query.isEmpty) return true;
@@ -329,76 +547,125 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         switch (_selectedSort) {
           case StorySortOption.latest:
             filtered.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          case StorySortOption.popular:
-            filtered.sort((a, b) =>
-                (b.viewsCount + b.likesCount * 3)
-                    .compareTo(a.viewsCount + a.likesCount * 3));
           case StorySortOption.mostLiked:
             filtered.sort((a, b) => b.likesCount.compareTo(a.likesCount));
         }
 
         if (filtered.isEmpty) {
-          return EmptyStateWidget(
-            icon: Icons.search_off_outlined,
-            title: 'No echoes discovered',
-            message: query.isNotEmpty
-                ? 'No stories match your inquiry "$query". Seek another truth or explore different topics.'
-                : 'No stories dwell under this topic yet.',
+          return RefreshIndicator(
+            color: AppColors.burntSienna,
+            backgroundColor: AppColors.softParchment,
+            onRefresh: () async {
+              ref.invalidate(exploreStoriesProvider);
+              ref.invalidate(categoriesProvider);
+              await ref.read(exploreStoriesProvider.future);
+            },
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 48),
+                child: EmptyStateWidget(
+                  icon: Icons.search_off_outlined,
+                  title: 'No echoes discovered',
+                  message: query.isNotEmpty
+                      ? 'No stories match your inquiry "$query". Seek another truth or explore different topics.'
+                      : 'No stories dwell under this topic yet.',
+                ),
+              ),
+            ),
           );
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          itemCount: filtered.length + 1,
-          itemBuilder: (context, idx) {
-            if (idx == 0) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                child: Row(
+        return RefreshIndicator(
+          color: AppColors.burntSienna,
+          backgroundColor: AppColors.softParchment,
+          onRefresh: () async {
+            ref.invalidate(exploreStoriesProvider);
+            ref.invalidate(categoriesProvider);
+            await ref.read(exploreStoriesProvider.future);
+          },
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      '${filtered.length} CHRONICLES FOUND',
-                      style: AppTypography.kicker.copyWith(
-                        color: AppColors.mutedCocoa,
-                        fontSize: 10,
+                    if (storiesAsync.isLoading)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 2,
+                        ),
+                        child: LinearProgressIndicator(
+                          minHeight: 2,
+                          color: AppColors.burntSienna,
+                          backgroundColor: Colors.transparent,
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                      child: Row(
+                        children: [
+                          Text(
+                            '${filtered.length} CHRONICLES FOUND',
+                            style: AppTypography.kicker.copyWith(
+                              color: AppColors.mutedCocoa,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              );
-            }
-
-            final story = filtered[idx - 1];
-            return RepaintBoundary(
-              child: StoryCard(
-                story: story,
-                showBookmark: true,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => StoryReaderScreen(story: story)),
-                  );
-                },
-                onLikeTap: () async {
-                  final repo = ref.read(storyRepositoryProvider);
-                  await repo.toggleLike(story.id);
-                  ref.invalidate(feedStoriesProvider);
-                  ref.invalidate(exploreStoriesProvider);
-                  ref.invalidate(bookmarkedStoriesProvider);
-                  ref.invalidate(myPublishedStoriesProvider);
-                  ref.invalidate(myDraftStoriesProvider);
-                },
-                onBookmarkTap: () async {
-                  final repo = ref.read(storyRepositoryProvider);
-                  await repo.toggleBookmark(story.id);
-                  ref.invalidate(feedStoriesProvider);
-                  ref.invalidate(exploreStoriesProvider);
-                  ref.invalidate(bookmarkedStoriesProvider);
-                  ref.invalidate(myPublishedStoriesProvider);
-                  ref.invalidate(myDraftStoriesProvider);
-                },
               ),
-            );
-          },
+              SliverList(
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final story = interactionNotifier.getEffectiveStory(
+                    filtered[index],
+                  );
+                  return RepaintBoundary(
+                    child: StoryCard(
+                      story: story,
+                      showBookmark: true,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => StoryReaderScreen(story: story),
+                          ),
+                        );
+                      },
+                      onCommentTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => StoryReaderScreen(
+                              story: story,
+                              openCommentsOnEnter: true,
+                            ),
+                          ),
+                        );
+                      },
+                      onLikeTap: () {
+                        interactionNotifier.toggleLike(story, context: context);
+                      },
+                      onBookmarkTap: () {
+                        interactionNotifier.toggleBookmark(
+                          story,
+                          context: context,
+                        );
+                      },
+                    ),
+                  );
+                }, childCount: filtered.length),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
+          ),
         );
       },
     );
@@ -406,9 +673,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Widget _buildAuthorsContent() {
     final query = _searchController.text.trim();
+    final currentUserId = ref.watch(authRepositoryProvider).currentUser?.id;
     final authorsAsync = ref.watch(searchAuthorsProvider(query));
 
     return authorsAsync.when(
+      skipLoadingOnReload: true,
       loading: () => const Center(
         child: Padding(
           padding: EdgeInsets.all(32.0),
@@ -418,111 +687,182 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       error: (err, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24.0),
-          child: Text('Could not seek authors: $err'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Could not seek authors right now.',
+                textAlign: TextAlign.center,
+                style: AppTypography.storyHeading.copyWith(
+                  fontSize: 16,
+                  color: AppColors.textPrimaryColor(context),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Please check your connection and tap reload.',
+                textAlign: TextAlign.center,
+                style: AppTypography.captionMeta.copyWith(
+                  color: AppColors.textSecondaryColor(context),
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                onPressed: () => ref.refresh(searchAuthorsProvider(query)),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Reload'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.burntSienna,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       data: (authors) {
         if (authors.isEmpty) {
-          return EmptyStateWidget(
-            icon: Icons.person_search_outlined,
-            title: 'No scribes discovered',
-            message: query.isNotEmpty
-                ? 'No author matches "$query". Search another pen name.'
-                : 'Enter a pen name above to explore sanctuary authors.',
+          return RefreshIndicator(
+            color: AppColors.burntSienna,
+            backgroundColor: AppColors.softParchment,
+            onRefresh: () async {
+              ref.invalidate(searchAuthorsProvider(query));
+            },
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 48),
+                child: EmptyStateWidget(
+                  icon: Icons.person_search_outlined,
+                  title: 'No scribes discovered',
+                  message: query.isNotEmpty
+                      ? 'No author matches "$query". Search another pen name.'
+                      : 'Enter a pen name above to explore sanctuary authors.',
+                ),
+              ),
+            ),
           );
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          itemCount: authors.length + 1,
-          itemBuilder: (context, idx) {
-            if (idx == 0) {
+        return RefreshIndicator(
+          color: AppColors.burntSienna,
+          backgroundColor: AppColors.softParchment,
+          onRefresh: () async {
+            ref.invalidate(searchAuthorsProvider(query));
+          },
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            itemCount: authors.length + 1,
+            itemBuilder: (context, idx) {
+              if (idx == 0) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 4, 2, 10),
+                  child: Text(
+                    '${authors.length} AUTHORS IN SANCTUARY',
+                    style: AppTypography.kicker.copyWith(
+                      color: AppColors.mutedCocoa,
+                      fontSize: 10,
+                    ),
+                  ),
+                );
+              }
+
+              final UserProfileModel author = authors[idx - 1];
+              final isMe = author.id == currentUserId;
               return Padding(
-                padding: const EdgeInsets.fromLTRB(2, 4, 2, 10),
-                child: Text(
-                  '${authors.length} AUTHORS IN SANCTUARY',
-                  style: AppTypography.kicker.copyWith(
-                    color: AppColors.mutedCocoa,
-                    fontSize: 10,
+                padding: const EdgeInsets.only(bottom: 10),
+                child: WrittlePaperSurface(
+                  key: ValueKey('author_card_${author.id}'),
+                  variant: PaperSurfaceVariant.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  borderRadius: 14,
+                  child: InkWell(
+                    onTap: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => PublicProfileScreen(
+                            authorId: author.id,
+                            initialPenName: author.penName,
+                          ),
+                        ),
+                      );
+                      if (context.mounted) {
+                        ref.invalidate(exploreStoriesProvider);
+                        ref.invalidate(searchAuthorsProvider(query));
+                        ref.invalidate(isFollowingTargetProvider(author.id));
+                        ref.invalidate(userFollowStatsProvider(author.id));
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Row(
+                      children: [
+                        WrittleAvatar(
+                          avatarUrl: author.avatarUrl,
+                          radius: 22,
+                          fallbackInitial: author.penName.isNotEmpty
+                              ? author.penName[0]
+                              : 'W',
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      isMe ? 'You' : author.penName,
+                                      style: AppTypography.storyHeading
+                                          .copyWith(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (!isMe && author.isSuperAdmin) ...[
+                                    const SizedBox(width: 4),
+                                    const ProfileAdminBadge(),
+                                  ],
+                                ],
+                              ),
+                              if (author.bio != null &&
+                                  author.bio!.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  author.bio!,
+                                  style: AppTypography.uiBody.copyWith(
+                                    fontSize: 12,
+                                    color: AppColors.textTertiary,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _AuthorFollowButton(authorId: author.id),
+                      ],
+                    ),
                   ),
                 ),
               );
-            }
-
-            final UserProfileModel author = authors[idx - 1];
-            final username = author.penName.toLowerCase().replaceAll(RegExp(r'\s+'), '');
-
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: WrittlePaperSurface(
-                variant: PaperSurfaceVariant.white,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                borderRadius: 14,
-                child: InkWell(
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => PublicProfileScreen(
-                          authorId: author.id,
-                          initialPenName: author.penName,
-                        ),
-                      ),
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(14),
-                  child: Row(
-                    children: [
-                      WrittleAvatar(
-                        avatarUrl: author.avatarUrl,
-                        radius: 22,
-                        fallbackInitial: author.penName.isNotEmpty ? author.penName[0] : 'W',
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              author.penName,
-                              style: AppTypography.storyHeading.copyWith(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '@$username',
-                              style: AppTypography.captionMeta.copyWith(
-                                fontSize: 12,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            if (author.bio != null && author.bio!.isNotEmpty) ...[
-                              const SizedBox(height: 3),
-                              Text(
-                                author.bio!,
-                                style: AppTypography.uiBody.copyWith(
-                                  fontSize: 12,
-                                  color: AppColors.textTertiary,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _AuthorFollowButton(authorId: author.id),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
+            },
+          ),
         );
       },
     );
@@ -534,7 +874,8 @@ class _AuthorFollowButton extends ConsumerStatefulWidget {
   const _AuthorFollowButton({required this.authorId});
 
   @override
-  ConsumerState<_AuthorFollowButton> createState() => _AuthorFollowButtonState();
+  ConsumerState<_AuthorFollowButton> createState() =>
+      _AuthorFollowButtonState();
 }
 
 class _AuthorFollowButtonState extends ConsumerState<_AuthorFollowButton> {
@@ -549,76 +890,48 @@ class _AuthorFollowButtonState extends ConsumerState<_AuthorFollowButton> {
       return const SizedBox.shrink();
     }
 
-    final isFollowingAsync = ref.watch(isFollowingTargetProvider(widget.authorId));
+    final isFollowingAsync = ref.watch(
+      isFollowingTargetProvider(widget.authorId),
+    );
     final isFollowing = isFollowingAsync.value ?? false;
 
-    return SizedBox(
-      height: 32,
-      child: OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          backgroundColor: isFollowing ? AppColors.surfaceWarm : AppColors.burntSienna,
-          foregroundColor: isFollowing ? AppColors.textPrimaryColor(context) : Colors.white,
-          side: BorderSide(
-            color: isFollowing ? AppColors.borderLight : Colors.transparent,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        ),
-        onPressed: _isToggling
-            ? null
-            : () async {
-                if (currentUserId == null) {
-                  WrittleAuthGuard.showAuthPrompt(
-                    context,
-                    title: 'Follow Author',
-                    message: 'Please sign in or create an account to follow this author.',
-                  );
-                  return;
-                }
-
-                final messenger = ScaffoldMessenger.of(context);
-                setState(() => _isToggling = true);
-                try {
-                  final followRepo = ref.read(followRepositoryProvider);
-                  if (isFollowing) {
-                    await followRepo.unfollow(
-                      followerId: currentUserId,
-                      followingId: widget.authorId,
-                    );
-                  } else {
-                    await followRepo.follow(
-                      followerId: currentUserId,
-                      followingId: widget.authorId,
-                    );
-                  }
-                  ref.invalidate(isFollowingTargetProvider(widget.authorId));
-                  ref.invalidate(userFollowStatsProvider(widget.authorId));
-                  ref.invalidate(userFollowStatsProvider(currentUserId));
-                  ref.invalidate(userFollowersProvider(widget.authorId));
-                  ref.invalidate(userFollowingProvider(widget.authorId));
-                  ref.invalidate(userFollowersProvider(currentUserId));
-                  ref.invalidate(userFollowingProvider(currentUserId));
-                } catch (e) {
-                  if (mounted) {
-                    messenger.showSnackBar(
-                      SnackBar(content: Text('Could not update connection: $e')),
-                    );
-                  }
-                } finally {
-                  if (mounted) setState(() => _isToggling = false);
-                }
-              },
-        child: _isToggling
-            ? const SizedBox(
-                width: 12,
-                height: 12,
-                child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white),
-              )
-            : Text(
-                isFollowing ? 'Following' : 'Follow',
-                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-              ),
-      ),
+    return ProfileFollowButton(
+      width: 88,
+      isFollowing: isFollowing,
+      isLoading: _isToggling,
+      onPressed: () {
+        final messenger = ScaffoldMessenger.of(context);
+        FollowToggleAction.run(
+          ref: ref,
+          context: context,
+          currentUserId: currentUserId,
+          targetUserId: widget.authorId,
+          isFollowing: isFollowing,
+          promptGuest: true,
+          onStart: () => setState(() => _isToggling = true),
+          onFinish: () {
+            if (mounted) setState(() => _isToggling = false);
+          },
+          onError: (e) {
+            if (mounted) {
+              messenger.showSnackBar(
+                SnackBar(content: Text('Could not update connection: $e')),
+              );
+            }
+          },
+          invalidateProviders: () {
+            // FollowToggleAction only reaches here for a signed-in user.
+            final uid = currentUserId!;
+            ref.invalidate(isFollowingTargetProvider(widget.authorId));
+            ref.invalidate(userFollowStatsProvider(widget.authorId));
+            ref.invalidate(userFollowStatsProvider(uid));
+            ref.invalidate(userFollowersProvider(widget.authorId));
+            ref.invalidate(userFollowingProvider(widget.authorId));
+            ref.invalidate(userFollowersProvider(uid));
+            ref.invalidate(userFollowingProvider(uid));
+          },
+        );
+      },
     );
   }
 }

@@ -1,14 +1,18 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../core/cache/cover_cache.dart';
+import '../core/cache/story_offline_cache.dart';
 import '../models/category_model.dart';
 import '../models/story_model.dart';
 import 'admin_repository.dart';
 
 /// Repository for handling all story-related data operations.
-/// Ref: docs/DATABASE_AND_API.md
+/// Ref: docs/technical/DATABASE_AND_API.md
 class StoryRepository {
   final SupabaseClient? _customClient;
 
@@ -20,6 +24,35 @@ class StoryRepository {
       return Supabase.instance.client;
     } catch (_) {
       return null;
+    }
+  }
+
+  Future<Set<String>> _loadAdminAuthorIds(
+    SupabaseClient client,
+    List<dynamic> storyRows,
+  ) async {
+    final authorIds = storyRows
+        .where((row) => (row['is_anonymous'] as bool? ?? true) == false)
+        .map((row) => row['user_id'] as String?)
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    if (authorIds.isEmpty) return <String>{};
+
+    try {
+      final rows = await client
+          .from('profiles')
+          .select('id')
+          .inFilter('id', authorIds)
+          .eq('role', 'admin')
+          .timeout(const Duration(seconds: 4));
+      return (rows as List)
+          .map((row) => (row as Map<String, dynamic>)['id'] as String?)
+          .whereType<String>()
+          .toSet();
+    } catch (_) {
+      return <String>{};
     }
   }
 
@@ -112,7 +145,9 @@ class StoryRepository {
 
     final insertData = <String, dynamic>{
       'name': trimmedName,
-      'slug': slug.isEmpty ? 'category-${DateTime.now().millisecondsSinceEpoch}' : slug,
+      'slug': slug.isEmpty
+          ? 'category-${DateTime.now().millisecondsSinceEpoch}'
+          : slug,
       'description': description?.trim(),
     };
 
@@ -145,7 +180,7 @@ class StoryRepository {
     }
   }
 
-  static bool _publicStoriesViewAvailable = false;
+  static bool _publicStoriesViewAvailable = true;
 
   /// Fetches published stories ensuring anonymity and category isolation.
   Future<List<StoryModel>> getPublicStories({
@@ -154,18 +189,25 @@ class StoryRepository {
     int limit = 15,
   }) async {
     final client = _supabase;
-    if (client == null) return [];
+    if (client == null) {
+      return StoryOfflineCache.getCachedStories(
+        categorySlug: categorySlug ?? 'all',
+      );
+    }
 
     final from = page * limit;
     final to = from + limit - 1;
 
-    final isFilteringCategory = categorySlug != null &&
+    final isFilteringCategory =
+        categorySlug != null &&
         categorySlug.isNotEmpty &&
         categorySlug.toLowerCase() != 'all';
 
     final allCategories = await getCategories();
     final categoryById = {for (final c in allCategories) c.id: c};
-    final categoryBySlug = {for (final c in allCategories) c.slug.toLowerCase(): c};
+    final categoryBySlug = {
+      for (final c in allCategories) c.slug.toLowerCase(): c,
+    };
 
     CategoryModel? targetCategory;
     if (isFilteringCategory) {
@@ -173,6 +215,8 @@ class StoryRepository {
     }
 
     List<dynamic> responseList = [];
+
+    bool viewQuerySucceeded = false;
 
     if (_publicStoriesViewAvailable) {
       var query = client.from('public_stories_view').select();
@@ -185,6 +229,7 @@ class StoryRepository {
             .range(from, to)
             .timeout(const Duration(seconds: 8));
         responseList = response as List;
+        viewQuerySucceeded = true;
       } catch (e) {
         final errStr = e.toString().toLowerCase();
         debugPrint('[StoryRepository] public_stories_view query notice: $e');
@@ -195,30 +240,19 @@ class StoryRepository {
             errStr.contains('host lookup') ||
             errStr.contains('timeoutexception') ||
             errStr.contains('connection refused')) {
-          return [];
+          return StoryOfflineCache.getCachedStories(
+            categorySlug: categorySlug ?? 'all',
+          );
         }
       }
     }
 
-    if (!_publicStoriesViewAvailable || responseList.isEmpty) {
+    if (!viewQuerySucceeded) {
       try {
-        var directQuery = client
-            .from('stories')
-            .select('*, categories:category_id(id, name, slug)')
-            .eq('status', 'published')
-            .isFilter('deleted_at', null);
+        var directQuery = client.from('public_stories_view').select();
 
         if (isFilteringCategory) {
-          if (targetCategory != null) {
-            directQuery = directQuery.eq('category_id', targetCategory.id);
-          } else {
-            directQuery = client
-                .from('stories')
-                .select('*, categories:category_id!inner(id, name, slug)')
-                .eq('status', 'published')
-                .isFilter('deleted_at', null)
-                .eq('categories.slug', categorySlug);
-          }
+          directQuery = directQuery.eq('category_slug', categorySlug);
         }
 
         final directRes = await directQuery
@@ -267,20 +301,32 @@ class StoryRepository {
           final isAnon = m['is_anonymous'] as bool? ?? true;
           final uId = m['user_id'] as String?;
 
-          m['category_name'] = resolvedCat?.name ?? targetCategory?.name ?? 'Reflections';
-          m['category_slug'] = resolvedCat?.slug ?? targetCategory?.slug ?? 'reflections';
-          m['author_name'] = isAnon ? 'Anonymous' : (uId != null ? (penNames[uId] ?? 'Author') : 'Author');
-          m['author_avatar_url'] = isAnon ? null : (uId != null ? avatars[uId] : null);
+          m['category_name'] =
+              resolvedCat?.name ?? targetCategory?.name ?? 'Reflections';
+          m['category_slug'] =
+              resolvedCat?.slug ?? targetCategory?.slug ?? 'reflections';
+          m['author_name'] = isAnon
+              ? 'Anonymous'
+              : (uId != null ? (penNames[uId] ?? 'Author') : 'Author');
+          m['author_avatar_url'] = isAnon
+              ? null
+              : (uId != null ? avatars[uId] : null);
           if (isAnon) {
             m['user_id'] = null;
           }
           return m;
         }).toList();
       } catch (fallbackErr) {
-        debugPrint('[StoryRepository] Direct query fallback error: $fallbackErr');
-        return [];
+        debugPrint(
+          '[StoryRepository] Direct query fallback error: $fallbackErr',
+        );
+        return StoryOfflineCache.getCachedStories(
+          categorySlug: categorySlug ?? 'all',
+        );
       }
     }
+
+    final adminAuthorIds = <String>{};
 
     final currentUserId = client.auth.currentUser?.id;
     final stories = <StoryModel>[];
@@ -297,12 +343,20 @@ class StoryRepository {
       try {
         await Future.wait([
           () async {
+            adminAuthorIds.addAll(
+              await _loadAdminAuthorIds(client, responseList),
+            );
+          }(),
+          () async {
             try {
               final likesRes = await client
                   .from('likes')
                   .select('story_id, user_id')
                   .inFilter('story_id', storyIds)
                   .timeout(const Duration(seconds: 5));
+              for (final id in storyIds) {
+                likesCountMap[id] = 0;
+              }
               for (final item in likesRes as List) {
                 final sId = item['story_id'] as String?;
                 final uId = item['user_id'] as String?;
@@ -338,27 +392,166 @@ class StoryRepository {
       }
     }
 
+    // Ensure all non-anonymous stories have their author avatar populated even if public_stories_view returned null
+    final nonAnonAuthorsNeedingAvatar = responseList
+        .where((item) {
+          final m = item as Map<String, dynamic>;
+          final isAnon = m['is_anonymous'] as bool? ?? true;
+          final avatar =
+              (m['author_avatar_url'] as String?) ??
+              (m['avatar_url'] as String?);
+          return !isAnon && (avatar == null || avatar.trim().isEmpty);
+        })
+        .map((item) => (item as Map<String, dynamic>)['author_name'] as String?)
+        .where(
+          (name) =>
+              name != null &&
+              name.isNotEmpty &&
+              name != 'Anonymous' &&
+              name != 'Author',
+        )
+        .cast<String>()
+        .toSet()
+        .toList();
+
+    if (nonAnonAuthorsNeedingAvatar.isNotEmpty) {
+      try {
+        final profilesRes = await client
+            .from('profiles')
+            .select('pen_name, avatar_url')
+            .filter('pen_name', 'in', nonAnonAuthorsNeedingAvatar)
+            .timeout(const Duration(seconds: 4));
+        final penNameToAvatar = <String, String>{};
+        for (final p in profilesRes as List) {
+          final pname = p['pen_name'] as String?;
+          final pavatar = p['avatar_url'] as String?;
+          if (pname != null && pavatar != null && pavatar.isNotEmpty) {
+            penNameToAvatar[pname] = pavatar;
+          }
+        }
+        if (penNameToAvatar.isNotEmpty) {
+          for (final item in responseList) {
+            final m = item as Map<String, dynamic>;
+            final isAnon = m['is_anonymous'] as bool? ?? true;
+            final pname = m['author_name'] as String?;
+            if (!isAnon &&
+                pname != null &&
+                penNameToAvatar.containsKey(pname)) {
+              if (m['author_avatar_url'] == null ||
+                  (m['author_avatar_url'] as String).isEmpty) {
+                m['author_avatar_url'] = penNameToAvatar[pname];
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     for (final item in responseList) {
       final map = Map<String, dynamic>.from(item as Map<String, dynamic>);
       final storyId = map['id'] as String;
       final isLiked = likedStoryIds.contains(storyId);
       final isBookmarked = bookmarkedStoryIds.contains(storyId);
 
-      map['likes_count'] = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
+      map['author_is_admin'] =
+          (map['is_anonymous'] as bool? ?? true) == false &&
+          adminAuthorIds.contains(map['user_id']);
+      map['likes_count'] =
+          likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
 
-      stories.add(StoryModel.fromMap(map, isLiked: isLiked, isBookmarked: isBookmarked));
+      stories.add(
+        StoryModel.fromMap(map, isLiked: isLiked, isBookmarked: isBookmarked),
+      );
     }
 
-    if (isFilteringCategory) {
-      return stories.where((s) {
-        if (targetCategory != null) {
-          return s.categoryId == targetCategory.id || s.categorySlug.toLowerCase() == categorySlug.toLowerCase();
+    final result = isFilteringCategory
+        ? stories.where((s) {
+            if (targetCategory != null) {
+              return s.categoryId == targetCategory.id ||
+                  s.categorySlug.toLowerCase() == categorySlug.toLowerCase();
+            }
+            return s.categorySlug.toLowerCase() == categorySlug.toLowerCase();
+          }).toList()
+        : stories;
+
+    StoryOfflineCache.saveStories(result);
+    return result;
+  }
+
+  /// Fetches a single story by ID with instant offline cache fallback.
+  Future<StoryModel?> getStoryById(String storyId) async {
+    final cached = StoryOfflineCache.getStory(storyId);
+    final client = _supabase;
+    if (client == null) return cached;
+
+    try {
+      final res = await client
+          .from('public_stories_view')
+          .select()
+          .eq('id', storyId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
+
+      if (res != null) {
+        final story = StoryModel.fromMap(res);
+        StoryOfflineCache.saveStories([story]);
+        return story;
+      }
+    } catch (_) {}
+
+    // Moderation notifications can point to a draft or a story removed from
+    // public view. Allow the signed-in owner to open only their own raw row.
+    final currentUserId = client.auth.currentUser?.id;
+    if (currentUserId != null) {
+      try {
+        final row = await client
+            .from('stories')
+            .select()
+            .eq('id', storyId)
+            .eq('user_id', currentUserId)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 5));
+        if (row != null) {
+          final storyMap = Map<String, dynamic>.from(row);
+          try {
+            final profile = await client
+                .from('profiles')
+                .select('pen_name')
+                .eq('id', currentUserId)
+                .maybeSingle();
+            storyMap['author_name'] =
+                (storyMap['is_anonymous'] as bool? ?? false)
+                ? 'Anonymous'
+                : profile?['pen_name'] as String? ?? 'Writelle Author';
+          } catch (_) {
+            storyMap['author_name'] =
+                (storyMap['is_anonymous'] as bool? ?? false)
+                ? 'Anonymous'
+                : 'Writelle Author';
+          }
+          final categoryId = storyMap['category_id'] as String?;
+          if (categoryId != null) {
+            try {
+              final category = await client
+                  .from('categories')
+                  .select('name, slug')
+                  .eq('id', categoryId)
+                  .maybeSingle();
+              storyMap['category_name'] = category?['name'] ?? 'General';
+              storyMap['category_slug'] = category?['slug'] ?? 'general';
+            } catch (_) {
+              storyMap['category_name'] = 'General';
+              storyMap['category_slug'] = 'general';
+            }
+          }
+          final story = StoryModel.fromMap(storyMap);
+          StoryOfflineCache.saveStories([story]);
+          return story;
         }
-        return s.categorySlug.toLowerCase() == categorySlug.toLowerCase();
-      }).toList();
+      } catch (_) {}
     }
 
-    return stories;
+    return cached;
   }
 
   /// Creates a new story (Draft or Published).
@@ -402,7 +595,8 @@ class StoryRepository {
           .single();
     } catch (e) {
       // In case cover_url column is not yet added in Supabase, fallback gracefully
-      if (insertData.containsKey('cover_url') && e.toString().contains('cover_url')) {
+      if (insertData.containsKey('cover_url') &&
+          e.toString().contains('cover_url')) {
         insertData.remove('cover_url');
         response = await client
             .from('stories')
@@ -419,6 +613,19 @@ class StoryRepository {
       CoverCache.set(createdId, coverUrl.trim());
     }
 
+    String? userAvatarUrl;
+    if (!isAnonymous) {
+      try {
+        final pRes = await client
+            .from('profiles')
+            .select('avatar_url')
+            .eq('id', user.id)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 4));
+        userAvatarUrl = pRes?['avatar_url'] as String?;
+      } catch (_) {}
+    }
+
     return StoryModel(
       id: createdId,
       userId: user.id,
@@ -429,6 +636,7 @@ class StoryRepository {
       content: content,
       isAnonymous: isAnonymous,
       authorName: isAnonymous ? 'Anonymous' : 'You',
+      authorAvatarUrl: isAnonymous ? null : userAvatarUrl,
       coverUrl: coverUrl,
       publishedAt: isDraft ? null : DateTime.parse(now),
       createdAt: DateTime.now(),
@@ -450,16 +658,24 @@ class StoryRepository {
 
     if (client != null) {
       try {
-        await client.storage.from('story_covers').uploadBinary(
-          filePath,
-          bytes,
-          fileOptions: FileOptions(contentType: mimeType, upsert: true),
+        await client.storage
+            .from('story_covers')
+            .uploadBinary(
+              filePath,
+              bytes,
+              fileOptions: FileOptions(contentType: mimeType, upsert: true),
+            );
+        final publicUrl = client.storage
+            .from('story_covers')
+            .getPublicUrl(filePath);
+        debugPrint(
+          'Story cover successfully uploaded to Supabase Storage: $publicUrl',
         );
-        final publicUrl = client.storage.from('story_covers').getPublicUrl(filePath);
-        debugPrint('Story cover successfully uploaded to Supabase Storage: $publicUrl');
         return publicUrl;
       } catch (storageError) {
-        debugPrint('Supabase storage upload notice ($storageError), using resilient fallback.');
+        debugPrint(
+          'Supabase storage upload notice ($storageError), using resilient fallback.',
+        );
       }
     }
 
@@ -493,7 +709,15 @@ class StoryRepository {
   }
 
   /// Deletes a story (by author, or by admin/curator)
-  Future<void> deleteStory(String storyId, {bool? asAdmin, String? storyTitle}) async {
+  Future<void> deleteStory(
+    String storyId, {
+    bool? asAdmin,
+    String? storyTitle,
+  }) async {
+    // Instantly evict from local caches so offline data doesn't retain deleted story
+    StoryOfflineCache.removeStory(storyId);
+    CoverCache.remove(storyId);
+
     final client = _supabase;
     if (client == null) throw Exception('Database connection not initialized.');
 
@@ -521,7 +745,11 @@ class StoryRepository {
     String resolvedTitle = storyTitle ?? 'Untitled Tale';
     if (storyTitle == null && isAdmin) {
       try {
-        final sRes = await client.from('stories').select('title').eq('id', storyId).maybeSingle();
+        final sRes = await client
+            .from('stories')
+            .select('title')
+            .eq('id', storyId)
+            .maybeSingle();
         if (sRes != null && sRes['title'] != null) {
           resolvedTitle = sRes['title'] as String;
         }
@@ -531,9 +759,10 @@ class StoryRepository {
     try {
       if (isAdmin) {
         try {
-          await client.rpc('soft_delete_story_admin', params: {
-            'target_story_id': storyId,
-          });
+          await client.rpc(
+            'soft_delete_story_admin',
+            params: {'target_story_id': storyId},
+          );
         } catch (_) {
           var query = client
               .from('stories')
@@ -585,10 +814,13 @@ class StoryRepository {
           targetType: 'story',
           targetId: storyId,
           targetTitle: resolvedTitle,
-          details: 'Scroll moved to 14-day retention trash by administrator/curator',
+          details:
+              'Scroll moved to 14-day retention trash by administrator/curator',
         );
       } catch (e) {
-        debugPrint('[StoryRepository] Failed to record audit log on story delete: $e');
+        debugPrint(
+          '[StoryRepository] Failed to record audit log on story delete: $e',
+        );
       }
     }
   }
@@ -600,13 +832,17 @@ class StoryRepository {
     if (client == null) throw Exception('Database connection not initialized.');
 
     final user = client.auth.currentUser;
-    if (user == null) throw Exception('User must be logged in to restore stories.');
+    if (user == null) {
+      throw Exception('User must be logged in to restore stories.');
+    }
 
     // 1. Try dedicated RPC restore_soft_deleted_story (enforces deleted_by_curator = false in DB)
     try {
-      await client.rpc('restore_soft_deleted_story', params: {
-        'target_story_id': storyId,
-      });
+      await client.rpc(
+        'restore_soft_deleted_story',
+        params: {'target_story_id': storyId},
+      );
+      StoryOfflineCache.removeStory(storyId);
       return;
     } catch (e) {
       debugPrint('[StoryRepository.restoreStory] RPC notice: $e');
@@ -622,14 +858,17 @@ class StoryRepository {
 
       if (check != null) {
         if (check['deleted_by_curator'] == true) {
-          throw Exception('This tale was quarantined by a sanctuary curator and cannot be self-restored.');
+          throw Exception(
+            'This tale was quarantined by a sanctuary curator and cannot be self-restored.',
+          );
         }
         if (check['user_id'] != user.id) {
           throw Exception('You can only restore your own tales.');
         }
       }
     } catch (e) {
-      if (e.toString().contains('quarantined') || e.toString().contains('only restore your own')) {
+      if (e.toString().contains('quarantined') ||
+          e.toString().contains('only restore your own')) {
         rethrow;
       }
       debugPrint('[StoryRepository.restoreStory] Pre-check notice: $e');
@@ -641,33 +880,45 @@ class StoryRepository {
           .update({
             'deleted_at': null,
             'deleted_by_curator': false,
-            'status': 'published',
+            'status': 'draft',
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           })
           .eq('id', storyId)
           .eq('user_id', user.id);
+      StoryOfflineCache.removeStory(storyId);
     } catch (_) {
       // Fallback if deleted_by_curator column is not present
       await client
           .from('stories')
           .update({
             'deleted_at': null,
-            'status': 'published',
+            'status': 'draft',
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           })
           .eq('id', storyId)
           .eq('user_id', user.id);
+      StoryOfflineCache.removeStory(storyId);
     }
   }
 
   /// Permanently deletes a story from the sanctuary database (hard delete).
   /// This bypasses or terminates the 14-day retention, erasing the story immediately.
-  Future<void> permanentlyDeleteStory(String storyId, {bool? asAdmin, String? storyTitle}) async {
+  Future<void> permanentlyDeleteStory(
+    String storyId, {
+    bool? asAdmin,
+    String? storyTitle,
+  }) async {
+    // 1. Instantly evict from local caches so offline data doesn't retain it
+    StoryOfflineCache.removeStory(storyId);
+    CoverCache.remove(storyId);
+
     final client = _supabase;
     if (client == null) throw Exception('Database connection not initialized.');
 
     final user = client.auth.currentUser;
-    if (user == null) throw Exception('User must be logged in to delete tales.');
+    if (user == null) {
+      throw Exception('User must be logged in to delete tales.');
+    }
 
     bool isAdmin = asAdmin ?? false;
     if (asAdmin == null) {
@@ -690,15 +941,29 @@ class StoryRepository {
       return;
     }
 
-    // 1. Try dedicated RPC for user permanent deletion
+    // 2. Try dedicated user hard-delete RPC (bypasses RLS issues and cascades)
     try {
-      await client.rpc('hard_delete_story_user', params: {
-        'target_story_id': storyId,
-      });
+      await client.rpc(
+        'hard_delete_story_user',
+        params: {'target_story_id': storyId},
+      );
       return;
+    } catch (e) {
+      debugPrint('[StoryRepository.permanentlyDeleteStory] RPC notice: $e');
+    }
+
+    // 3. Fallback cascade cleanup: remove associated likes, bookmarks, reports, comments, notifications
+    try {
+      await Future.wait([
+        client.from('likes').delete().eq('story_id', storyId),
+        client.from('bookmarks').delete().eq('story_id', storyId),
+        client.from('reports').delete().eq('story_id', storyId),
+        client.from('story_comments').delete().eq('story_id', storyId),
+        client.from('user_notifications').delete().eq('story_id', storyId),
+      ]).catchError((_) => [null, null, null, null, null]);
     } catch (_) {}
 
-    // 2. Direct hard delete with user_id authorization
+    // 4. Direct hard delete with user_id authorization
     try {
       await client
           .from('stories')
@@ -741,11 +1006,20 @@ class StoryRepository {
     };
 
     try {
-      await client.from('stories').update(updateData).eq('id', storyId).eq('user_id', user.id);
+      await client
+          .from('stories')
+          .update(updateData)
+          .eq('id', storyId)
+          .eq('user_id', user.id);
     } catch (e) {
-      if (updateData.containsKey('cover_url') && e.toString().contains('cover_url')) {
+      if (updateData.containsKey('cover_url') &&
+          e.toString().contains('cover_url')) {
         updateData.remove('cover_url');
-        await client.from('stories').update(updateData).eq('id', storyId).eq('user_id', user.id);
+        await client
+            .from('stories')
+            .update(updateData)
+            .eq('id', storyId)
+            .eq('user_id', user.id);
       } else {
         rethrow;
       }
@@ -753,6 +1027,93 @@ class StoryRepository {
 
     if (coverUrl != null && coverUrl.trim().isNotEmpty) {
       CoverCache.set(storyId, coverUrl.trim());
+    }
+  }
+
+  static final Set<String> _inMemoryReadCache = {};
+
+  /// Records a unique view for a story.
+  /// Strictly enforces: 1 account / 1 guest device = 1 read count per story.
+  /// Returns `true` only if this is the first time this user/guest reads the story.
+  Future<bool> recordUniqueStoryView(String storyId) async {
+    final client = _supabase;
+    final userId = client?.auth.currentUser?.id;
+    final cacheKey = '${userId ?? "guest"}_$storyId';
+
+    // 1. Fast in-memory deduplication check
+    if (_inMemoryReadCache.contains(cacheKey)) {
+      return false;
+    }
+
+    // 2. Persistent storage deduplication check via SharedPreferences
+    try {
+      final storageKey = 'writtle_read_stories_${userId ?? "guest"}';
+      final prefs = await SharedPreferences.getInstance();
+      final readStories =
+          prefs.getStringList(storageKey)?.toSet() ?? <String>{};
+
+      if (readStories.contains(storyId)) {
+        _inMemoryReadCache.add(cacheKey);
+        return false;
+      }
+
+      // Mark as read in memory and persistent storage
+      _inMemoryReadCache.add(cacheKey);
+      readStories.add(storyId);
+      await prefs.setStringList(storageKey, readStories.toList());
+    } catch (_) {
+      _inMemoryReadCache.add(cacheKey);
+    }
+
+    // 3. Atomically increment in database for this new unique reader
+    if (client != null) {
+      try {
+        await client
+            .rpc('increment_story_views', params: {'story_id': storyId})
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {
+        try {
+          final res = await client
+              .from('stories')
+              .select('views_count')
+              .eq('id', storyId)
+              .maybeSingle()
+              .timeout(const Duration(seconds: 4));
+          if (res != null) {
+            final current = (res['views_count'] as num?)?.toInt() ?? 0;
+            await client
+                .from('stories')
+                .update({'views_count': current + 1})
+                .eq('id', storyId)
+                .timeout(const Duration(seconds: 4));
+          }
+        } catch (_) {}
+      }
+    }
+
+    return true;
+  }
+
+  /// Runs one remote write for a like/bookmark toggle and reports whether the
+  /// server actually stored it.
+  ///
+  /// Returns `true` only when [write] completed. A server rejection (for
+  /// example RLS `42501`) means the row was not stored, so the real state is
+  /// reported as `false` instead of a phantom success. Failures where the
+  /// server never answered (socket, timeout, token refresh) are re-thrown so
+  /// callers keep the optimistic state and hand the intent to the offline sync
+  /// queue.
+  @visibleForTesting
+  static Future<bool> awaitWriteOutcome(
+    Future<void> Function() write,
+    String label,
+  ) async {
+    try {
+      await write();
+      return true;
+    } on PostgrestException catch (e) {
+      debugPrint('[$label] write rejected by server (${e.code}): ${e.message}');
+      return false;
     }
   }
 
@@ -769,6 +1130,7 @@ class StoryRepository {
         .select('id')
         .eq('story_id', storyId)
         .eq('user_id', user.id)
+        .limit(1)
         .maybeSingle();
 
     if (existing != null) {
@@ -779,11 +1141,13 @@ class StoryRepository {
           .eq('user_id', user.id);
       return false;
     } else {
-      await client.from('likes').insert({
-        'story_id': storyId,
-        'user_id': user.id,
-      });
-      return true;
+      return awaitWriteOutcome(
+        () => client.from('likes').insert({
+          'story_id': storyId,
+          'user_id': user.id,
+        }),
+        'StoryRepository.toggleLike',
+      );
     }
   }
 
@@ -800,6 +1164,7 @@ class StoryRepository {
         .select('id')
         .eq('story_id', storyId)
         .eq('user_id', user.id)
+        .limit(1)
         .maybeSingle();
 
     if (existing != null) {
@@ -810,21 +1175,27 @@ class StoryRepository {
           .eq('user_id', user.id);
       return false;
     } else {
-      await client.from('bookmarks').insert({
-        'story_id': storyId,
-        'user_id': user.id,
-      });
-      return true;
+      return awaitWriteOutcome(
+        () => client.from('bookmarks').insert({
+          'story_id': storyId,
+          'user_id': user.id,
+        }),
+        'StoryRepository.toggleBookmark',
+      );
     }
   }
 
   /// Fetches stories bookmarked by current user.
   Future<List<StoryModel>> getBookmarkedStories() async {
     final client = _supabase;
-    if (client == null) return [];
+    if (client == null) {
+      return StoryOfflineCache.getCachedBookmarkedStories();
+    }
 
     final user = client.auth.currentUser;
-    if (user == null) return [];
+    if (user == null) {
+      return StoryOfflineCache.getCachedBookmarkedStories();
+    }
 
     try {
       final bookmarks = await client
@@ -834,7 +1205,9 @@ class StoryRepository {
           .order('created_at', ascending: false)
           .timeout(const Duration(seconds: 8));
 
-      final storyIds = (bookmarks as List).map((b) => b['story_id'] as String).toList();
+      final storyIds = (bookmarks as List)
+          .map((b) => b['story_id'] as String)
+          .toList();
       if (storyIds.isEmpty) return [];
 
       List<dynamic> responseList = [];
@@ -867,11 +1240,9 @@ class StoryRepository {
           final categoryById = {for (final c in allCategories) c.id: c};
 
           final directRes = await client
-              .from('stories')
-              .select('*, categories:category_id(id, name, slug)')
+              .from('public_stories_view')
+              .select()
               .inFilter('id', storyIds)
-              .isFilter('deleted_at', null)
-              .eq('status', 'published')
               .timeout(const Duration(seconds: 8));
 
           final rawList = directRes as List;
@@ -916,8 +1287,12 @@ class StoryRepository {
             final uId = m['user_id'] as String?;
             m['category_name'] = resolvedCat?.name ?? 'Reflections';
             m['category_slug'] = resolvedCat?.slug ?? 'reflections';
-            m['author_name'] = isAnon ? 'Anonymous' : (uId != null ? (penNames[uId] ?? 'Author') : 'Author');
-            m['author_avatar_url'] = isAnon ? null : (uId != null ? avatars[uId] : null);
+            m['author_name'] = isAnon
+                ? 'Anonymous'
+                : (uId != null ? (penNames[uId] ?? 'Author') : 'Author');
+            m['author_avatar_url'] = isAnon
+                ? null
+                : (uId != null ? avatars[uId] : null);
             return m;
           }).toList();
         } catch (_) {
@@ -938,6 +1313,9 @@ class StoryRepository {
                     .select('story_id, user_id')
                     .inFilter('story_id', storyIds)
                     .timeout(const Duration(seconds: 5));
+                for (final id in storyIds) {
+                  likesCountMap[id] = 0;
+                }
                 for (final item in likesRes as List) {
                   final sId = item['story_id'] as String?;
                   final uId = item['user_id'] as String?;
@@ -954,6 +1332,65 @@ class StoryRepository {
         } catch (_) {}
       }
 
+      // Ensure non-anonymous bookmarked stories have author avatars
+      final bookmarkedAuthorsNeedingAvatar = responseList
+          .where((item) {
+            final m = item as Map<String, dynamic>;
+            final isAnon = m['is_anonymous'] as bool? ?? true;
+            final avatar =
+                (m['author_avatar_url'] as String?) ??
+                (m['avatar_url'] as String?);
+            return !isAnon && (avatar == null || avatar.trim().isEmpty);
+          })
+          .map(
+            (item) => (item as Map<String, dynamic>)['author_name'] as String?,
+          )
+          .where(
+            (name) =>
+                name != null &&
+                name.isNotEmpty &&
+                name != 'Anonymous' &&
+                name != 'Author',
+          )
+          .cast<String>()
+          .toSet()
+          .toList();
+
+      if (bookmarkedAuthorsNeedingAvatar.isNotEmpty) {
+        try {
+          final profilesRes = await client
+              .from('profiles')
+              .select('pen_name, avatar_url')
+              .filter('pen_name', 'in', bookmarkedAuthorsNeedingAvatar)
+              .timeout(const Duration(seconds: 4));
+          final penNameToAvatar = <String, String>{};
+          for (final p in profilesRes as List) {
+            final pname = p['pen_name'] as String?;
+            final pavatar = p['avatar_url'] as String?;
+            if (pname != null && pavatar != null && pavatar.isNotEmpty) {
+              penNameToAvatar[pname] = pavatar;
+            }
+          }
+          if (penNameToAvatar.isNotEmpty) {
+            for (final item in responseList) {
+              final m = item as Map<String, dynamic>;
+              final isAnon = m['is_anonymous'] as bool? ?? true;
+              final pname = m['author_name'] as String?;
+              if (!isAnon &&
+                  pname != null &&
+                  penNameToAvatar.containsKey(pname)) {
+                if (m['author_avatar_url'] == null ||
+                    (m['author_avatar_url'] as String).isEmpty) {
+                  m['author_avatar_url'] = penNameToAvatar[pname];
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      final adminAuthorIds = await _loadAdminAuthorIds(client, responseList);
+
       return responseList
           .where((item) {
             final m = item as Map<String, dynamic>;
@@ -966,20 +1403,34 @@ class StoryRepository {
           .map((item) {
             final map = Map<String, dynamic>.from(item as Map<String, dynamic>);
             final storyId = map['id'] as String;
-            map['likes_count'] = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
+            map['author_is_admin'] =
+                (map['is_anonymous'] as bool? ?? true) == false &&
+                adminAuthorIds.contains(map['user_id']);
+            map['likes_count'] =
+                likesCountMap[storyId] ??
+                (map['likes_count'] as num?)?.toInt() ??
+                0;
             final isLiked = likedStoryIds.contains(storyId);
-            return StoryModel.fromMap(map, isLiked: isLiked, isBookmarked: true);
+            return StoryModel.fromMap(
+              map,
+              isLiked: isLiked,
+              isBookmarked: true,
+            );
           })
           .where((story) => !story.isDeleted)
           .toList();
     } catch (e) {
       debugPrint('[StoryRepository.getBookmarkedStories] error: $e');
-      return [];
+      return StoryOfflineCache.getCachedBookmarkedStories();
     }
   }
 
   /// Submits a report for a story.
-  Future<void> reportStory(String storyId, String reason, String? details) async {
+  Future<void> reportStory(
+    String storyId,
+    String reason,
+    String? details,
+  ) async {
     final client = _supabase;
     if (client == null) throw Exception('Database connection not initialized.');
 
@@ -999,8 +1450,12 @@ class StoryRepository {
         throw Exception('You have already submitted a report for this story.');
       }
       // If RLS blocked SELECT returning on inserted row (42501)
-      if (e.code == '42501' || e.message.contains('row-level security') || e.message.contains('violates row-level security')) {
-        debugPrint('[StoryRepository.reportStory] Notice: RLS SELECT restricted on reports, but insert succeeded.');
+      if (e.code == '42501' ||
+          e.message.contains('row-level security') ||
+          e.message.contains('violates row-level security')) {
+        debugPrint(
+          '[StoryRepository.reportStory] Notice: RLS SELECT restricted on reports, but insert succeeded.',
+        );
         return;
       }
       rethrow;
@@ -1010,7 +1465,9 @@ class StoryRepository {
         throw Exception('You have already submitted a report for this story.');
       }
       if (msg.contains('row-level security') || msg.contains('42501')) {
-        debugPrint('[StoryRepository.reportStory] Notice: RLS SELECT restricted on reports, but insert succeeded.');
+        debugPrint(
+          '[StoryRepository.reportStory] Notice: RLS SELECT restricted on reports, but insert succeeded.',
+        );
         return;
       }
       rethrow;
@@ -1024,11 +1481,9 @@ class StoryRepository {
 
     try {
       final response = await client
-          .from('stories')
-          .select('*, categories:category_id(name, slug)')
+          .from('public_stories_view')
+          .select()
           .eq('user_id', authorId)
-          .eq('status', 'published')
-          .isFilter('deleted_at', null)
           .order('published_at', ascending: false);
 
       final currentUserId = client.auth.currentUser?.id;
@@ -1051,6 +1506,9 @@ class StoryRepository {
                   .from('likes')
                   .select('story_id, user_id')
                   .inFilter('story_id', nonAnonStoryIds);
+              for (final id in nonAnonStoryIds) {
+                likesCountMap[id] = 0;
+              }
               for (final item in likesRes as List) {
                 final sId = item['story_id'] as String?;
                 final uId = item['user_id'] as String?;
@@ -1082,12 +1540,22 @@ class StoryRepository {
         ]);
       }
 
-      // Fetch author profile to get pen name
+      // Fetch author profile to get pen name and avatar
       String authorPenName = 'Author';
+      String? authorAvatarUrl;
+      var authorIsAdmin = false;
       try {
-        final pRes = await client.from('profiles').select('pen_name').eq('id', authorId).maybeSingle();
-        if (pRes != null && pRes['pen_name'] != null) {
-          authorPenName = pRes['pen_name'] as String;
+        final pRes = await client
+            .from('profiles')
+            .select('pen_name, avatar_url, role')
+            .eq('id', authorId)
+            .maybeSingle();
+        if (pRes != null) {
+          if (pRes['pen_name'] != null) {
+            authorPenName = pRes['pen_name'] as String;
+          }
+          authorAvatarUrl = pRes['avatar_url'] as String?;
+          authorIsAdmin = pRes['role'] == 'admin';
         }
       } catch (_) {}
 
@@ -1101,14 +1569,13 @@ class StoryRepository {
         final storyId = map['id'] as String;
         final isLiked = userLikedStoryIds.contains(storyId);
         final isBookmarked = userBookmarkedStoryIds.contains(storyId);
-        final likesCount = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
+        final likesCount =
+            likesCountMap[storyId] ??
+            (map['likes_count'] as num?)?.toInt() ??
+            0;
 
-        String catName = 'General';
-        String catSlug = 'general';
-        if (map['categories'] != null && map['categories'] is Map) {
-          catName = map['categories']['name'] as String? ?? 'General';
-          catSlug = map['categories']['slug'] as String? ?? 'general';
-        }
+        final catName = map['category_name'] as String? ?? 'General';
+        final catSlug = map['category_slug'] as String? ?? 'general';
 
         final dbCover = map['cover_url'] as String?;
         final resolvedCover = (dbCover != null && dbCover.trim().isNotEmpty)
@@ -1126,7 +1593,11 @@ class StoryRepository {
             content: map['content'] as String,
             isAnonymous: false,
             authorName: authorPenName,
-            publishedAt: map['published_at'] != null ? DateTime.parse(map['published_at'] as String) : null,
+            authorIsAdmin: authorIsAdmin,
+            authorAvatarUrl: authorAvatarUrl,
+            publishedAt: map['published_at'] != null
+                ? DateTime.parse(map['published_at'] as String)
+                : null,
             createdAt: DateTime.parse(map['created_at'] as String),
             viewsCount: (map['views_count'] as num?)?.toInt() ?? 0,
             likesCount: likesCount,

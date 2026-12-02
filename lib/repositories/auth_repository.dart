@@ -1,24 +1,27 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../core/cache/cover_cache.dart';
+import '../core/cache/story_offline_cache.dart';
+import '../core/cache/writtle_image_cache.dart';
 import '../core/constants/supabase_constants.dart';
 import '../models/story_model.dart';
 import '../models/user_profile_model.dart';
 
 /// Repository for handling authentication and user profile management.
-/// Ref: docs/DATABASE_AND_API.md
+/// Ref: docs/technical/DATABASE_AND_API.md
 class AuthRepository {
   final SupabaseClient? _customClient;
   final GoogleSignIn? _customGoogleSignIn;
 
-  AuthRepository({
-    SupabaseClient? supabase,
-    GoogleSignIn? googleSignIn,
-  })  : _customClient = supabase,
-        _customGoogleSignIn = googleSignIn;
+  AuthRepository({SupabaseClient? supabase, GoogleSignIn? googleSignIn})
+    : _customClient = supabase,
+      _customGoogleSignIn = googleSignIn;
 
   SupabaseClient? get _supabase {
     if (_customClient != null) return _customClient;
@@ -29,9 +32,31 @@ class AuthRepository {
     }
   }
 
-  User? get currentUser => _supabase?.auth.currentUser ?? _supabase?.auth.currentSession?.user;
+  User? get currentUser =>
+      _supabase?.auth.currentUser ?? _supabase?.auth.currentSession?.user;
 
-  bool get isAuthenticated => currentUser != null || _supabase?.auth.currentSession != null;
+  bool get isAuthenticated =>
+      currentUser != null || _supabase?.auth.currentSession != null;
+
+  /// Whether the signed-in account can change its password in-app.
+  /// Google-only accounts have no email/password credential to update, so
+  /// the Change Password entry is hidden for them.
+  bool get canChangePassword {
+    final user = currentUser;
+    if (user == null) return false;
+
+    final providers = user.appMetadata['providers'];
+    if (providers is List && providers.isNotEmpty) {
+      return providers.contains('email');
+    }
+
+    final identities = user.identities;
+    if (identities != null && identities.isNotEmpty) {
+      return identities.any((identity) => identity.provider == 'email');
+    }
+
+    return user.appMetadata['provider'] == 'email';
+  }
 
   Stream<AuthState> get authStateChanges async* {
     final client = _supabase;
@@ -51,6 +76,7 @@ class AuthRepository {
   Future<AuthResponse> signUp({
     required String email,
     required String password,
+    String? penName,
   }) async {
     final client = _supabase;
     if (client == null) throw Exception('Database connection not initialized.');
@@ -63,18 +89,31 @@ class AuthRepository {
       throw Exception('Password must be at least 8 characters.');
     }
 
+    final trimmedPenName = penName?.trim();
+    final hasPenName = trimmedPenName != null && trimmedPenName.isNotEmpty;
+
     try {
       final response = await client.auth.signUp(
         email: trimmedEmail,
         password: password,
-        emailRedirectTo: kIsWeb ? null : 'io.supabase.writelle://login-callback',
+        emailRedirectTo: kIsWeb
+            ? null
+            : 'io.supabase.writelle://login-callback',
+        // Stored immediately so the profile keeps the chosen moniker even when
+        // Supabase requires email confirmation (no session yet to update it).
+        data: hasPenName
+            ? {'pen_name': trimmedPenName, 'full_name': trimmedPenName}
+            : null,
       );
 
       // In Supabase Auth, when User Enumeration Protection is enabled,
       // registering an existing email returns 200 with an empty identities list ([]).
       if (response.user != null &&
-          (response.user!.identities == null || response.user!.identities!.isEmpty)) {
-        throw Exception('This email is already registered. Please sign in or use another email.');
+          (response.user!.identities == null ||
+              response.user!.identities!.isEmpty)) {
+        throw Exception(
+          'This email is already registered. Please sign in or use another email.',
+        );
       }
 
       return response;
@@ -84,7 +123,9 @@ class AuthRepository {
           msg.contains('already in use') ||
           msg.contains('user already exists') ||
           msg.contains('duplicate')) {
-        throw Exception('This email is already registered. Please sign in or use another email.');
+        throw Exception(
+          'This email is already registered. Please sign in or use another email.',
+        );
       }
       throw Exception(e.message);
     } catch (e) {
@@ -119,9 +160,11 @@ class AuthRepository {
     }
 
     try {
-      final googleSignIn = _customGoogleSignIn ??
+      final googleSignIn =
+          _customGoogleSignIn ??
           GoogleSignIn(
-            serverClientId: SupabaseConstants.googleWebClientId,
+            clientId: kIsWeb ? SupabaseConstants.googleWebClientId : null,
+            serverClientId: kIsWeb ? null : SupabaseConstants.googleWebClientId,
           );
 
       // Sign out from any cached session to ensure the user can pick their account
@@ -197,7 +240,10 @@ class AuthRepository {
   }
 
   /// Verifies email recovery token / OTP and authenticates the user for password update
-  Future<void> verifyRecoveryOtp({required String email, required String token}) async {
+  Future<void> verifyRecoveryOtp({
+    required String email,
+    required String token,
+  }) async {
     final client = _supabase;
     if (client == null) {
       throw Exception('Database connection not initialized.');
@@ -226,20 +272,99 @@ class AuthRepository {
     }
   }
 
+  static String? _cachedUserId;
+  static const String _cachedUserIdKey = 'writtle_last_auth_user_id';
+
+  /// Preloads cached auth user ID from persistent storage for offline cold-start resilience.
+  static Future<void> init() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _cachedUserId = prefs.getString(_cachedUserIdKey);
+    } catch (_) {}
+  }
+
+  /// Returns cached user ID for offline session support.
+  String? get cachedUserId => _cachedUserId;
+
+  static Future<void> persistCachedUserId(String? userId) async {
+    _cachedUserId = userId;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (userId != null && userId.isNotEmpty) {
+        await prefs.setString(_cachedUserIdKey, userId);
+      } else {
+        await prefs.remove(_cachedUserIdKey);
+      }
+    } catch (_) {}
+  }
+
   /// Sign out (FR-003)
   Future<void> signOut() async {
+    await persistCachedUserId(null);
     final client = _supabase;
     if (client == null) return;
     await client.auth.signOut();
   }
 
-  /// Fetches current user profile from profiles table
+  static final Map<String, UserProfileModel> _localProfileCache = {};
+  static const String _profileCachePrefix = 'writtle_profile_cached_';
+
+  /// Saves user profile to local memory and persistent SharedPreferences cache.
+  static Future<void> saveLocalCachedProfile(UserProfileModel profile) async {
+    _localProfileCache[profile.id] = profile;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        '$_profileCachePrefix${profile.id}',
+        jsonEncode(profile.toMap()),
+      );
+    } catch (_) {}
+  }
+
+  /// Retrieves user profile from memory or persistent disk cache.
+  static Future<UserProfileModel?> getLocalCachedProfile(String userId) async {
+    if (_localProfileCache.containsKey(userId)) {
+      return _localProfileCache[userId];
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final jsonStr = prefs.getString('$_profileCachePrefix$userId');
+      if (jsonStr != null && jsonStr.isNotEmpty) {
+        final profile = UserProfileModel.fromMap(
+          jsonDecode(jsonStr) as Map<String, dynamic>,
+        );
+        _localProfileCache[userId] = profile;
+        return profile;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Fetches current user profile from profiles table, with instant local cache-first fallback
   Future<UserProfileModel?> getCurrentProfile() async {
     final client = _supabase;
-    if (client == null) return null;
+    if (client == null) {
+      if (_cachedUserId != null) {
+        return await getLocalCachedProfile(_cachedUserId!);
+      }
+      return null;
+    }
 
     final user = client.auth.currentUser;
-    if (user == null) return null;
+    final effectiveId = user?.id ?? _cachedUserId;
+    if (effectiveId == null) return null;
+
+    if (user != null) {
+      persistCachedUserId(user.id);
+    }
+
+    // 1. Instant local disk/memory cache retrieval (0ms latency for offline mode)
+    final localCached = await getLocalCachedProfile(effectiveId);
+
+    // If client is offline, return cached profile immediately
+    if (user == null) {
+      return localCached;
+    }
 
     try {
       final response = await client
@@ -247,28 +372,51 @@ class AuthRepository {
           .select()
           .eq('id', user.id)
           .maybeSingle()
-          .timeout(const Duration(seconds: 7));
+          .timeout(const Duration(seconds: 4));
 
       if (response != null) {
-        return UserProfileModel.fromMap(response);
+        final profile = UserProfileModel.fromMap(response);
+        // Repair legacy placeholder names so a new identity follows the Google
+        // display name or the email account name instead of `Author_xxxxxx`.
+        final healedProfile = await _healPlaceholderPenName(profile, user);
+        final effectiveProfile = healedProfile ?? profile;
+        // Persist fresh profile to disk cache
+        await saveLocalCachedProfile(effectiveProfile);
+        // Pre-cache avatar in background if present
+        final avatarUrl = effectiveProfile.avatarUrl;
+        if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
+          WrittleImageCache.fetchAndCache(avatarUrl.trim());
+        }
+        return effectiveProfile;
       }
     } catch (e) {
       debugPrint('[AuthRepository.getCurrentProfile] Remote query notice: $e');
     }
 
-    // Graceful offline fallback from local user metadata so profile never hangs
+    // 2. If remote query failed (offline / timeout) but we have a saved local profile, return it!
+    // This prevents falling back to the raw Google OAuth name/avatar when offline.
+    if (localCached != null) {
+      return localCached;
+    }
+
+    // 3. Graceful fallback from local user metadata only for brand new accounts with no saved profile yet
     final meta = user.userMetadata ?? {};
-    final rawName = meta['full_name'] as String? ??
+    final rawName =
+        meta['full_name'] as String? ??
         meta['name'] as String? ??
         meta['pen_name'] as String? ??
         meta['user_name'] as String? ??
-        (user.email != null ? user.email!.split('@').first : 'Author_${user.id.length >= 6 ? user.id.substring(0, 6) : user.id}');
+        (user.email != null
+            ? user.email!.split('@').first
+            : 'Author_${user.id.length >= 6 ? user.id.substring(0, 6) : user.id}');
     final avatar = meta['avatar_url'] as String? ?? meta['picture'] as String?;
     final sanitizedPenName = rawName.trim().length > 32
         ? rawName.trim().substring(0, 32)
-        : (rawName.trim().isEmpty ? 'Author_${user.id.substring(0, 6)}' : rawName.trim());
+        : (rawName.trim().isEmpty
+              ? 'Author_${user.id.substring(0, 6)}'
+              : rawName.trim());
 
-    return UserProfileModel(
+    final fallbackProfile = UserProfileModel(
       id: user.id,
       penName: sanitizedPenName,
       avatarUrl: avatar,
@@ -276,6 +424,83 @@ class AuthRepository {
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
+    await saveLocalCachedProfile(fallbackProfile);
+    if (avatar != null && avatar.trim().isNotEmpty) {
+      WrittleImageCache.fetchAndCache(avatar.trim());
+    }
+    return fallbackProfile;
+  }
+
+  static final RegExp _placeholderPenNamePattern = RegExp(
+    r'^Author_[A-Za-z0-9]{6}$',
+  );
+
+  /// Derives the default identity from the provider used to sign in:
+  /// Google display name first, then the local part of the email address.
+  String? _deriveDefaultPenName(User user) {
+    final meta = user.userMetadata ?? const <String, dynamic>{};
+    final metaName =
+        meta['full_name'] ??
+        meta['name'] ??
+        meta['user_name'] ??
+        meta['pen_name'];
+    final email = user.email;
+    final raw = (metaName is String && metaName.trim().isNotEmpty)
+        ? metaName.trim()
+        : (email != null && email.contains('@')
+              ? email.split('@').first.trim()
+              : null);
+    if (raw == null || raw.isEmpty) return null;
+    return raw.length > 24 ? raw.substring(0, 24) : raw;
+  }
+
+  /// Replaces legacy placeholder pen names with the provider-derived default.
+  /// User-chosen names are never overwritten.
+  Future<UserProfileModel?> _healPlaceholderPenName(
+    UserProfileModel profile,
+    User user,
+  ) async {
+    final client = _supabase;
+    if (client == null) return null;
+
+    final currentName = profile.penName.trim();
+    final isPlaceholder =
+        currentName.isEmpty ||
+        currentName == 'Anonymous Writer' ||
+        _placeholderPenNamePattern.hasMatch(currentName);
+    if (!isPlaceholder) return null;
+
+    final derivedName = _deriveDefaultPenName(user);
+    if (derivedName == null || derivedName == currentName) return null;
+
+    Future<UserProfileModel?> applyPenName(String penName) async {
+      try {
+        final response = await client
+            .from('profiles')
+            .update({
+              'pen_name': penName,
+              'updated_at': DateTime.now().toIso8601String(),
+            })
+            .eq('id', profile.id)
+            .select()
+            .single();
+        return UserProfileModel.fromMap(response);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final healed = await applyPenName(derivedName);
+    if (healed != null) return healed;
+
+    // Collision with an existing pen name: keep it recognisable and unique.
+    final base = derivedName.length > 20
+        ? derivedName.substring(0, 20)
+        : derivedName;
+    final suffix = profile.id.length >= 6
+        ? profile.id.substring(0, 6)
+        : profile.id;
+    return applyPenName('${base}_$suffix');
   }
 
   /// Fetches a user profile by user ID
@@ -308,7 +533,9 @@ class AuthRepository {
       if (trimmed.isNotEmpty) {
         filterBuilder = filterBuilder.ilike('pen_name', '%$trimmed%');
       }
-      final response = await filterBuilder.order('pen_name', ascending: true).limit(30);
+      final response = await filterBuilder
+          .order('pen_name', ascending: true)
+          .limit(30);
       final list = (response as List)
           .map((m) => UserProfileModel.fromMap(m as Map<String, dynamic>))
           .toList();
@@ -351,7 +578,14 @@ class AuthRepository {
         .select()
         .single();
 
-    return UserProfileModel.fromMap(response);
+    final updatedProfile = UserProfileModel.fromMap(response);
+    await saveLocalCachedProfile(updatedProfile);
+    if (updatedProfile.avatarUrl != null &&
+        updatedProfile.avatarUrl!.trim().isNotEmpty) {
+      WrittleImageCache.fetchAndCache(updatedProfile.avatarUrl!.trim());
+    }
+
+    return updatedProfile;
   }
 
   /// Uploads a user avatar image picked from local device gallery.
@@ -364,21 +598,28 @@ class AuthRepository {
         : 'jpg';
     final mimeType = ext == 'png' ? 'image/png' : 'image/jpeg';
     final userId = client?.auth.currentUser?.id ?? 'user';
-    final fileName = 'avatar_${userId}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    final fileName =
+        'avatar_${userId}_${DateTime.now().millisecondsSinceEpoch}.$ext';
     final filePath = 'avatars/$fileName';
 
     if (client != null) {
       try {
-        await client.storage.from('story_covers').uploadBinary(
-          filePath,
-          bytes,
-          fileOptions: FileOptions(contentType: mimeType, upsert: true),
-        );
-        final publicUrl = client.storage.from('story_covers').getPublicUrl(filePath);
+        await client.storage
+            .from('story_covers')
+            .uploadBinary(
+              filePath,
+              bytes,
+              fileOptions: FileOptions(contentType: mimeType, upsert: true),
+            );
+        final publicUrl = client.storage
+            .from('story_covers')
+            .getPublicUrl(filePath);
         debugPrint('Avatar uploaded successfully to storage: $publicUrl');
         return publicUrl;
       } catch (storageError) {
-        debugPrint('Notice on storage upload for avatar ($storageError), using resilient fallback.');
+        debugPrint(
+          'Notice on storage upload for avatar ($storageError), using resilient fallback.',
+        );
       }
     }
 
@@ -392,9 +633,7 @@ class AuthRepository {
   }
 
   /// Updates user password in Supabase Auth
-  Future<UserResponse> updatePassword({
-    required String newPassword,
-  }) async {
+  Future<UserResponse> updatePassword({required String newPassword}) async {
     final client = _supabase;
     if (client == null) throw Exception('Database connection not initialized.');
 
@@ -410,13 +649,43 @@ class AuthRepository {
     );
   }
 
+  /// Updates user email in Supabase Auth (triggers verification email to new address)
+  Future<UserResponse> updateEmail({required String newEmail}) async {
+    final client = _supabase;
+    if (client == null) throw Exception('Database connection not initialized.');
+
+    final user = client.auth.currentUser;
+    if (user == null) throw Exception('User not authenticated.');
+
+    final trimmedEmail = newEmail.trim();
+    final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+    if (!emailRegex.hasMatch(trimmedEmail)) {
+      throw Exception('Please enter a valid email address.');
+    }
+
+    if (user.email != null &&
+        user.email!.trim().toLowerCase() == trimmedEmail.toLowerCase()) {
+      throw Exception('New email must be different from your current email.');
+    }
+
+    return await client.auth.updateUser(
+      UserAttributes(email: trimmedEmail),
+    );
+  }
+
   /// Fetches author's own stories (both published and drafts, FR-007, FR-009)
   Future<List<StoryModel>> getMyStories({bool draftsOnly = false}) async {
     final client = _supabase;
-    if (client == null) return [];
+    final user = client?.auth.currentUser;
+    final effectiveUserId = user?.id ?? _cachedUserId;
+    if (effectiveUserId == null) return [];
 
-    final user = client.auth.currentUser;
-    if (user == null) return [];
+    if (client == null || user == null) {
+      return StoryOfflineCache.getMyCachedStories(
+        effectiveUserId,
+        draftsOnly: draftsOnly,
+      );
+    }
 
     try {
       var query = client
@@ -435,7 +704,9 @@ class AuthRepository {
           .order('created_at', ascending: false)
           .timeout(const Duration(seconds: 8));
       final storyList = response as List;
-      final storyIds = storyList.map((item) => (item as Map<String, dynamic>)['id'] as String).toList();
+      final storyIds = storyList
+          .map((item) => (item as Map<String, dynamic>)['id'] as String)
+          .toList();
 
       final Map<String, int> likesCountMap = {};
       final Set<String> userLikedStoryIds = {};
@@ -452,6 +723,9 @@ class AuthRepository {
                     .select('story_id, user_id')
                     .inFilter('story_id', storyIds)
                     .timeout(const Duration(seconds: 5));
+                for (final id in storyIds) {
+                  likesCountMap[id] = 0;
+                }
                 for (final item in likesRes as List) {
                   final sId = item['story_id'] as String?;
                   final uId = item['user_id'] as String?;
@@ -482,14 +756,38 @@ class AuthRepository {
                   }
                 }
               } catch (e) {
-                debugPrint('[AuthRepository] getMyStories bookmarks notice: $e');
+                debugPrint(
+                  '[AuthRepository] getMyStories bookmarks notice: $e',
+                );
               }
             }(),
           ]).timeout(const Duration(seconds: 6));
         } catch (_) {}
       }
 
-      return storyList.map((item) {
+      // Fetch author profile (avatar) to attach to non-anonymous stories
+      String? userAvatarUrl;
+      var userPenName =
+          (user.userMetadata?['pen_name'] as String?)?.trim() ?? '';
+      var userIsAdmin = false;
+      try {
+        final profileRes = await client
+            .from('profiles')
+            .select('avatar_url, role, pen_name')
+            .eq('id', user.id)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 4));
+        if (profileRes != null && profileRes['avatar_url'] != null) {
+          userAvatarUrl = profileRes['avatar_url'] as String?;
+        }
+        final profilePenName = (profileRes?['pen_name'] as String?)?.trim();
+        if (profilePenName != null && profilePenName.isNotEmpty) {
+          userPenName = profilePenName;
+        }
+        userIsAdmin = profileRes?['role'] == 'admin';
+      } catch (_) {}
+
+      final stories = storyList.map((item) {
         final map = item as Map<String, dynamic>;
         String catName = 'General';
         String catSlug = 'general';
@@ -504,9 +802,13 @@ class AuthRepository {
             ? dbCover.trim()
             : CoverCache.get(storyId);
 
-        final likesCount = likesCountMap[storyId] ?? (map['likes_count'] as num?)?.toInt() ?? 0;
+        final likesCount =
+            likesCountMap[storyId] ??
+            (map['likes_count'] as num?)?.toInt() ??
+            0;
         final isLiked = userLikedStoryIds.contains(storyId);
         final isBookmarked = userBookmarkedStoryIds.contains(storyId);
+        final isAnon = map['is_anonymous'] as bool? ?? true;
 
         return StoryModel(
           id: storyId,
@@ -516,9 +818,17 @@ class AuthRepository {
           categorySlug: catSlug,
           title: map['title'] as String,
           content: map['content'] as String,
-          isAnonymous: map['is_anonymous'] as bool? ?? true,
-          authorName: (map['is_anonymous'] as bool? ?? true) ? 'Anonymous' : 'You',
-          publishedAt: map['published_at'] != null ? DateTime.parse(map['published_at'] as String) : null,
+          isAnonymous: isAnon,
+          authorName: isAnon
+              ? 'Anonymous'
+              : userPenName.isNotEmpty
+              ? userPenName
+              : 'Anonymous Writer',
+          authorIsAdmin: !isAnon && userIsAdmin,
+          authorAvatarUrl: isAnon ? null : userAvatarUrl,
+          publishedAt: map['published_at'] != null
+              ? DateTime.parse(map['published_at'] as String)
+              : null,
           createdAt: DateTime.parse(map['created_at'] as String),
           viewsCount: (map['views_count'] as num?)?.toInt() ?? 0,
           likesCount: likesCount,
@@ -527,9 +837,16 @@ class AuthRepository {
           coverUrl: resolvedCover,
         );
       }).toList();
+
+      // Persist author stories for offline access
+      StoryOfflineCache.saveStories(stories);
+      return stories;
     } catch (e) {
       debugPrint('[AuthRepository.getMyStories] Query error: $e');
-      return [];
+      return StoryOfflineCache.getMyCachedStories(
+        user.id,
+        draftsOnly: draftsOnly,
+      );
     }
   }
 
@@ -562,10 +879,14 @@ class AuthRepository {
           errStr.contains('host lookup') ||
           errStr.contains('timeoutexception') ||
           errStr.contains('connection refused')) {
-        debugPrint('[AuthRepository.getMyTrashStories] Network unreachable notice: $primaryErr');
+        debugPrint(
+          '[AuthRepository.getMyTrashStories] Network unreachable notice: $primaryErr',
+        );
         return [];
       }
-      debugPrint('[AuthRepository.getMyTrashStories] Primary query notice (likely missing deleted_by_curator column): $primaryErr');
+      debugPrint(
+        '[AuthRepository.getMyTrashStories] Primary query notice (likely missing deleted_by_curator column): $primaryErr',
+      );
       try {
         // 2. Secondary query: query soft-deleted stories without deleted_by_curator condition
         final response = await client
@@ -577,7 +898,9 @@ class AuthRepository {
             .timeout(const Duration(seconds: 6));
         storyList = response as List;
       } catch (secondaryErr) {
-        debugPrint('[AuthRepository.getMyTrashStories] Secondary query notice: $secondaryErr');
+        debugPrint(
+          '[AuthRepository.getMyTrashStories] Secondary query notice: $secondaryErr',
+        );
         try {
           // 3. Fallback query: query all author stories and filter deleted_at in Dart memory
           final response = await client
@@ -595,17 +918,37 @@ class AuthRepository {
           }).toList();
 
           list.sort((a, b) {
-            final aDel = DateTime.tryParse((a as Map)['deleted_at']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
-            final bDel = DateTime.tryParse((b as Map)['deleted_at']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final aDel =
+                DateTime.tryParse((a as Map)['deleted_at']?.toString() ?? '') ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+            final bDel =
+                DateTime.tryParse((b as Map)['deleted_at']?.toString() ?? '') ??
+                DateTime.fromMillisecondsSinceEpoch(0);
             return bDel.compareTo(aDel);
           });
           storyList = list;
         } catch (finalErr) {
-          debugPrint('[AuthRepository.getMyTrashStories] Final fallback failed: $finalErr');
+          debugPrint(
+            '[AuthRepository.getMyTrashStories] Final fallback failed: $finalErr',
+          );
           return [];
         }
       }
     }
+    // Fetch author profile (avatar) to attach to non-anonymous trash stories
+    String? userAvatarUrl;
+    try {
+      final profileRes = await client
+          .from('profiles')
+          .select('avatar_url')
+          .eq('id', user.id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 4));
+      if (profileRes != null && profileRes['avatar_url'] != null) {
+        userAvatarUrl = profileRes['avatar_url'] as String?;
+      }
+    } catch (_) {}
+
     return storyList.map((item) {
       final map = item as Map<String, dynamic>;
       String catName = 'General';
@@ -621,6 +964,8 @@ class AuthRepository {
           ? dbCover.trim()
           : CoverCache.get(storyId);
 
+      final isAnon = map['is_anonymous'] as bool? ?? true;
+
       return StoryModel(
         id: storyId,
         userId: map['user_id'] as String? ?? user.id,
@@ -629,11 +974,18 @@ class AuthRepository {
         categorySlug: catSlug,
         title: map['title'] as String? ?? '',
         content: map['content'] as String? ?? '',
-        isAnonymous: map['is_anonymous'] as bool? ?? true,
-        authorName: (map['is_anonymous'] as bool? ?? true) ? 'Anonymous' : 'You',
-        publishedAt: map['published_at'] != null ? DateTime.tryParse(map['published_at'] as String) : null,
-        createdAt: map['created_at'] != null ? DateTime.tryParse(map['created_at'] as String) ?? DateTime.now() : DateTime.now(),
-        deletedAt: map['deleted_at'] != null ? DateTime.tryParse(map['deleted_at'] as String) : null,
+        isAnonymous: isAnon,
+        authorName: isAnon ? 'Anonymous' : 'You',
+        authorAvatarUrl: isAnon ? null : userAvatarUrl,
+        publishedAt: map['published_at'] != null
+            ? DateTime.tryParse(map['published_at'] as String)
+            : null,
+        createdAt: map['created_at'] != null
+            ? DateTime.tryParse(map['created_at'] as String) ?? DateTime.now()
+            : DateTime.now(),
+        deletedAt: map['deleted_at'] != null
+            ? DateTime.tryParse(map['deleted_at'] as String)
+            : null,
         deletedByCurator: map['deleted_by_curator'] as bool? ?? false,
         viewsCount: (map['views_count'] as num?)?.toInt() ?? 0,
         coverUrl: resolvedCover,
@@ -659,7 +1011,9 @@ class AuthRepository {
       try {
         await client.from('profiles').delete().eq('id', user.id);
       } catch (profileErr) {
-        debugPrint('[AuthRepository.deleteAccount] Profile delete notice: $profileErr');
+        debugPrint(
+          '[AuthRepository.deleteAccount] Profile delete notice: $profileErr',
+        );
       }
     }
 

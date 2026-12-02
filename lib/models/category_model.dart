@@ -1,5 +1,5 @@
 /// Category model representing story classifications.
-/// Ref: docs/DATABASE_AND_API.md
+/// Ref: docs/technical/DATABASE_AND_API.md
 class CategoryModel {
   final String id;
   final String name;

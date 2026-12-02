@@ -1,21 +1,59 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../models/admin_models.dart';
 import '../models/category_model.dart';
 import '../models/story_model.dart';
+import '../core/cache/cover_cache.dart';
+import '../core/cache/story_offline_cache.dart';
 
 final adminRepositoryProvider = Provider<AdminRepository>((ref) {
   return AdminRepository();
 });
 
+/// Runs the retention purge RPC. Injectable so purge behaviour (single-flight,
+/// cooldown, failure classification) can be verified without a Supabase client.
+typedef PurgeRpcRunner = Future<dynamic> Function();
+
+/// Stable categories for a failed retention purge attempt.
+enum PurgeFailureKind {
+  permissionDenied,
+  rpcUnavailable,
+  network,
+  database,
+  unknown,
+}
+
 /// Repository handling all Curator / Admin CMS data operations.
-/// Ref: docs/DATABASE_AND_API.md
+/// Ref: docs/technical/DATABASE_AND_API.md
 class AdminRepository {
+  /// Minimum gap between purge attempts, counted from the start of an attempt
+  /// and applied to successes and failures alike.
+  static const Duration purgeCooldown = Duration(minutes: 10);
+
+  /// Hard cap for the purge RPC so CMS loading never waits on it indefinitely.
+  static const Duration purgeTimeout = Duration(seconds: 5);
+
   final SupabaseClient? _customClient;
 
-  AdminRepository({SupabaseClient? supabase}) : _customClient = supabase;
+  /// Test seam: overrides the RPC call. Production uses the Supabase client.
+  final PurgeRpcRunner? purgeRpc;
+
+  /// Test seam: overrides `DateTime.now()` for cooldown arithmetic.
+  final DateTime Function() _clock;
+
+  Future<int>? _purgeInFlight;
+  DateTime? _lastPurgeAttempt;
+
+  AdminRepository({
+    SupabaseClient? supabase,
+    this.purgeRpc,
+    DateTime Function()? clock,
+  }) : _customClient = supabase,
+       _clock = clock ?? DateTime.now;
 
   SupabaseClient? get _supabase {
     if (_customClient != null) return _customClient;
@@ -51,19 +89,32 @@ class AdminRepository {
   }
 
   /// Fetches comprehensive platform metrics concurrently
-  Future<AdminStatsModel> getStats() async {
+  Future<AdminStatsModel> getStats({bool triggerPurge = false}) async {
     final client = _supabase;
     if (client == null) {
       _ensureMockDataSeeded();
-      final totalStories = _localStories.where((s) => s.deletedAt == null).length;
-      final publishedStories = _localStories.where((s) => s.deletedAt == null && s.status == 'published').length;
-      final moderatedStories = _localStories.where((s) => s.deletedAt == null && s.status == 'moderated').length;
-      final draftStories = _localStories.where((s) => s.deletedAt == null && s.status == 'draft').length;
-      final deletedStories = _localStories.where((s) => s.deletedAt != null).length;
-      final pendingReports = _localReports.where((r) => r.status == 'pending').length;
+      final totalStories = _localStories
+          .where((s) => s.deletedAt == null && s.status != 'draft')
+          .length;
+      final publishedStories = _localStories
+          .where((s) => s.deletedAt == null && s.status == 'published')
+          .length;
+      final moderatedStories = _localStories
+          .where((s) => s.deletedAt == null && s.status == 'moderated')
+          .length;
+      const draftStories =
+          0; // Admin and curators must never know author private drafts
+      final deletedStories = _localStories
+          .where((s) => s.deletedAt != null && s.deletedByCurator)
+          .length;
+      final pendingReports = _localReports
+          .where((r) => r.status == 'pending')
+          .length;
       final totalReports = _localReports.length;
       final totalAuthors = _localAuthors.length;
-      final totalCurators = _localAuthors.where((a) => a.role == 'curator' || a.role == 'admin').length;
+      final totalCurators = _localAuthors
+          .where((a) => a.role == 'curator' || a.role == 'admin')
+          .length;
       final totalCategories = _localCategories.length;
 
       return AdminStatsModel(
@@ -91,44 +142,72 @@ class AdminRepository {
     int totalCurators = 0;
     int totalCategories = 0;
 
-    // Trigger auto-purge of any expired 14-day deleted stories in the background
-    unawaited(purgeExpiredDeletedStories());
+    // Retention purge is admin-only and requested explicitly by the caller.
+    // It is single-flight, cooldown limited, self-timed and never throws, so
+    // awaiting it cannot block or fail the metrics queries below.
+    if (triggerPurge) {
+      await purgeExpiredDeletedStories();
+    }
 
     // Execute all 5 metrics queries in parallel to minimize network latency
     final results = await Future.wait([
-      client.from('stories').select('id, status').isFilter('deleted_at', null).then((v) => v as List).catchError((e) {
-        debugPrint('AdminRepository.getStats stories query fallback: $e');
-        return <dynamic>[];
-      }),
-      client.from('stories').select('id').not('deleted_at', 'is', null).then((v) => v as List).catchError((e) {
-        debugPrint('AdminRepository.getStats deleted stories query fallback: $e');
-        return <dynamic>[];
-      }),
-      client.from('reports').select('id, status').then((v) => v as List).catchError((e) {
-        debugPrint('AdminRepository.getStats reports query fallback: $e');
-        return <dynamic>[];
-      }),
-      client.from('profiles').select('id, role').then((v) => v as List).catchError((e) {
-        debugPrint('AdminRepository.getStats profiles query fallback: $e');
-        return <dynamic>[];
-      }),
-      client.from('categories').select('id').then((v) => v as List).catchError((e) {
+      client
+          .from('stories')
+          .select('id, status')
+          .isFilter('deleted_at', null)
+          .neq('status', 'draft')
+          .then((v) => v as List)
+          .catchError((e) {
+            debugPrint('AdminRepository.getStats stories query fallback: $e');
+            return <dynamic>[];
+          }),
+      client
+          .from('stories')
+          .select('id')
+          .not('deleted_at', 'is', null)
+          .eq('deleted_by_curator', true)
+          .then((v) => v as List)
+          .catchError((e) {
+            debugPrint(
+              'AdminRepository.getStats deleted stories query fallback: $e',
+            );
+            return <dynamic>[];
+          }),
+      client
+          .from('reports')
+          .select('id, status')
+          .then((v) => v as List)
+          .catchError((e) {
+            debugPrint('AdminRepository.getStats reports query fallback: $e');
+            return <dynamic>[];
+          }),
+      client
+          .from('profiles')
+          .select('id, role')
+          .then((v) => v as List)
+          .catchError((e) {
+            debugPrint('AdminRepository.getStats profiles query fallback: $e');
+            return <dynamic>[];
+          }),
+      client.from('categories').select('id').then((v) => v as List).catchError((
+        e,
+      ) {
         debugPrint('AdminRepository.getStats categories query fallback: $e');
         return <dynamic>[];
       }),
     ]);
 
-    // 1. Stories breakdown
+    // 1. Stories breakdown (strictly public and moderated; drafts never exposed)
     final storiesRes = results[0];
     totalStories = storiesRes.length;
     for (final item in storiesRes) {
       final s = item['status'] as String? ?? 'published';
       if (s == 'published') publishedStories++;
       if (s == 'moderated') moderatedStories++;
-      if (s == 'draft') draftStories++;
     }
+    draftStories = 0;
 
-    // 2. Deleted stories in 14-day retention
+    // 2. Deleted stories in 14-day retention (strictly curator-quarantined moderation scrolls)
     deletedStories = results[1].length;
 
     // 3. Reports breakdown
@@ -210,35 +289,50 @@ class AdminRepository {
     if (client == null || currentUser == null) return;
 
     try {
-      // 1. Try dedicated RPC first (bypasses RLS issues safely)
-      try {
-        await client.rpc('record_audit_log_admin', params: {
+      // Actor identity is derived by the database RPC from auth.uid(). Never
+      // fall back to a client insert that can forge curator_id/curator_name.
+      await client.rpc(
+        'record_audit_log_admin',
+        params: {
           'p_action': action,
           'p_target_type': targetType,
           'p_target_id': targetId,
           'p_target_title': targetTitle,
           'p_details': details,
-        });
-        debugPrint('AdminRepository.recordAuditLog RPC succeeded');
-        return;
-      } catch (rpcErr) {
-        debugPrint('record_audit_log_admin RPC failed/absent ($rpcErr), falling back to direct insert');
-      }
-
-      // 2. Direct table insert fallback
-      await client.from('curator_audit_logs').insert({
-        'curator_id': currentUser.id,
-        'curator_name': curatorName,
-        'action': action,
-        'target_type': targetType,
-        'target_id': targetId,
-        'target_title': targetTitle,
-        'details': details,
-      });
-      debugPrint('AdminRepository.recordAuditLog direct insert succeeded');
+        },
+      );
+      debugPrint('AdminRepository.recordAuditLog RPC succeeded');
     } catch (e) {
       debugPrint('AdminRepository.recordAuditLog fallback to local: $e');
     }
+  }
+
+  /// Sends a moderation warning through the role-guarded database RPC.
+  Future<void> sendUserWarning({
+    required String targetUserId,
+    required String targetType,
+    required String message,
+    String? storyId,
+    String? targetTitle,
+  }) async {
+    final client = _supabase;
+    if (client == null) throw StateError('Supabase is unavailable');
+    await client.rpc(
+      'send_user_warning',
+      params: {
+        'p_target_user_id': targetUserId,
+        'p_target_type': targetType,
+        'p_story_id': storyId,
+        'p_message': message,
+      },
+    );
+    await recordAuditLog(
+      action: 'warn_user',
+      targetType: targetType,
+      targetId: storyId ?? targetUserId,
+      targetTitle: targetTitle,
+      details: message,
+    );
   }
 
   /// Fetches audit logs for supervisory tracking
@@ -254,9 +348,7 @@ class AdminRepository {
 
     try {
       // Direct select * prevents PostgREST relationship schema cache failures
-      var filterBuilder = client
-          .from('curator_audit_logs')
-          .select('*');
+      var filterBuilder = client.from('curator_audit_logs').select('*');
 
       if (actionFilter != null && actionFilter != 'all') {
         filterBuilder = filterBuilder.eq('action', actionFilter);
@@ -265,9 +357,14 @@ class AdminRepository {
         filterBuilder = filterBuilder.eq('target_type', targetTypeFilter);
       }
 
-      final response = await filterBuilder.order('created_at', ascending: false).limit(100);
+      final response = await filterBuilder
+          .order('created_at', ascending: false)
+          .limit(100);
       final logs = (response as List)
-          .map((item) => CuratorAuditLogModel.fromMap(item as Map<String, dynamic>))
+          .map(
+            (item) =>
+                CuratorAuditLogModel.fromMap(item as Map<String, dynamic>),
+          )
           .toList();
 
       if (logs.isNotEmpty) {
@@ -280,14 +377,22 @@ class AdminRepository {
       }
 
       if (_localAuditLogs.isNotEmpty) {
-        return _filterAuditLogs(_localAuditLogs, actionFilter, targetTypeFilter);
+        return _filterAuditLogs(
+          _localAuditLogs,
+          actionFilter,
+          targetTypeFilter,
+        );
       }
 
       return logs;
     } catch (e) {
       debugPrint('AdminRepository.getAuditLogs error: $e');
       if (_localAuditLogs.isNotEmpty) {
-        return _filterAuditLogs(_localAuditLogs, actionFilter, targetTypeFilter);
+        return _filterAuditLogs(
+          _localAuditLogs,
+          actionFilter,
+          targetTypeFilter,
+        );
       }
       return [];
     }
@@ -299,10 +404,14 @@ class AdminRepository {
     String? targetTypeFilter,
   ) {
     return list.where((log) {
-      if (actionFilter != null && actionFilter != 'all' && log.action != actionFilter) {
+      if (actionFilter != null &&
+          actionFilter != 'all' &&
+          log.action != actionFilter) {
         return false;
       }
-      if (targetTypeFilter != null && targetTypeFilter != 'all' && log.targetType != targetTypeFilter) {
+      if (targetTypeFilter != null &&
+          targetTypeFilter != 'all' &&
+          log.targetType != targetTypeFilter) {
         return false;
       }
       return true;
@@ -325,28 +434,11 @@ class AdminRepository {
     final client = _supabase;
     if (client != null && _isValidUuid(authorId)) {
       try {
-        // Try calling the dedicated RPC function first (bypasses RLS issues safely)
-        try {
-          await client.rpc('set_user_role', params: {
-            'target_user_id': authorId,
-            'target_role': newRole,
-          });
-          debugPrint('AdminRepository.updateAuthorRole RPC set_user_role succeeded');
-        } catch (rpcErr) {
-          debugPrint('set_user_role RPC failed ($rpcErr), attempting direct update');
-          final res = await client
-              .from('profiles')
-              .update({'role': newRole, 'updated_at': DateTime.now().toIso8601String()})
-              .eq('id', authorId)
-              .select();
-
-          if ((res as List).isEmpty) {
-            throw Exception(
-              'Profile update was rejected by database permissions (0 rows affected). '
-              'Please ensure the Supabase Admin RLS migration or set_user_role RPC has been executed.',
-            );
-          }
-        }
+        // Role changes must pass through the database function's admin check.
+        await client.rpc(
+          'set_user_role',
+          params: {'target_user_id': authorId, 'target_role': newRole},
+        );
       } catch (e) {
         debugPrint('AdminRepository.updateAuthorRole error: $e');
         rethrow;
@@ -374,7 +466,12 @@ class AdminRepository {
         _seedMockReports();
       }
       return _localReports
-          .where((r) => statusFilter == null || statusFilter == 'all' || r.status == statusFilter)
+          .where(
+            (r) =>
+                statusFilter == null ||
+                statusFilter == 'all' ||
+                r.status == statusFilter,
+          )
           .toList();
     }
 
@@ -383,47 +480,55 @@ class AdminRepository {
       try {
         var filterBuilder = client
             .from('reports')
-            .select('*, stories:story_id(id, title, content, status, is_anonymous, user_id, deleted_at, deleted_by_curator)');
+            .select(
+              '*, stories:story_id(id, title, content, status, is_anonymous, user_id, deleted_at, deleted_by_curator)',
+            );
 
         if (statusFilter != null && statusFilter != 'all') {
           filterBuilder = filterBuilder.eq('status', statusFilter);
         }
 
-        final response = await filterBuilder.order('created_at', ascending: false);
+        final response = await filterBuilder.order(
+          'created_at',
+          ascending: false,
+        );
         responseList = response as List;
       } catch (storiesJoinErr) {
-        debugPrint('[AdminRepository.getReports] Stories join notice: $storiesJoinErr, fallback to direct select');
-        var fallbackBuilder = client
-            .from('reports')
-            .select('*');
+        debugPrint(
+          '[AdminRepository.getReports] Stories join notice: $storiesJoinErr, fallback to direct select',
+        );
+        var fallbackBuilder = client.from('reports').select('*');
 
         if (statusFilter != null && statusFilter != 'all') {
           fallbackBuilder = fallbackBuilder.eq('status', statusFilter);
         }
 
-        final response = await fallbackBuilder.order('created_at', ascending: false);
+        final response = await fallbackBuilder.order(
+          'created_at',
+          ascending: false,
+        );
         responseList = response as List;
       }
 
-      // Resolve author pen names from profiles for non-anonymous reported stories
-      final nonAnonUserIds = <String>{};
+      // Resolve account pen names for moderation, including anonymous stories.
+      final storyOwnerIds = <String>{};
       for (final item in responseList) {
         final m = item as Map<String, dynamic>;
         if (m['stories'] != null && m['stories'] is Map) {
           final s = m['stories'] as Map<String, dynamic>;
-          if ((s['is_anonymous'] as bool? ?? true) == false && s['user_id'] != null) {
-            nonAnonUserIds.add(s['user_id'] as String);
+          if (s['user_id'] != null) {
+            storyOwnerIds.add(s['user_id'] as String);
           }
         }
       }
 
       final penNames = <String, String>{};
-      if (nonAnonUserIds.isNotEmpty) {
+      if (storyOwnerIds.isNotEmpty) {
         try {
           final profilesRes = await client
               .from('profiles')
               .select('id, pen_name')
-              .inFilter('id', nonAnonUserIds.toList());
+              .inFilter('id', storyOwnerIds.toList());
           for (final p in profilesRes as List) {
             final m = p as Map<String, dynamic>;
             final id = m['id'] as String?;
@@ -438,13 +543,21 @@ class AdminRepository {
       for (final item in responseList) {
         final map = item as Map<String, dynamic>;
         final report = AdminReportModel.fromMap(map);
-        // Inject pen_name if resolved
-        if (!report.isStoryAnonymous && map['stories'] != null && map['stories'] is Map) {
+        // Keep the public author label anonymous while exposing the account name
+        // only through this admin-only report model and CMS surface.
+        if (map['stories'] is Map) {
           final s = map['stories'] as Map<String, dynamic>;
           final uid = s['user_id'] as String?;
-          if (uid != null && penNames.containsKey(uid)) {
-            reports.add(report.copyWith(storyAuthor: penNames[uid]));
-            continue;
+          if (uid != null) {
+            final name = penNames[uid] ?? uid;
+            if (report.isStoryAnonymous) {
+              reports.add(report.copyWith(moderationAuthorName: name));
+              continue;
+            }
+            if (penNames.containsKey(uid)) {
+              reports.add(report.copyWith(storyAuthor: name));
+              continue;
+            }
           }
         }
         reports.add(report);
@@ -458,7 +571,11 @@ class AdminRepository {
   }
 
   /// Updates report status ('reviewed' | 'dismissed' | 'pending')
-  Future<void> updateReportStatus(String reportId, String newStatus, {String? storyTitle}) async {
+  Future<void> updateReportStatus(
+    String reportId,
+    String newStatus, {
+    String? storyTitle,
+  }) async {
     // Update local cache
     final idx = _localReports.indexWhere((r) => r.id == reportId);
     if (idx != -1) {
@@ -468,19 +585,13 @@ class AdminRepository {
     final client = _supabase;
     if (client != null && _isValidUuid(reportId)) {
       try {
-        try {
-          await client.rpc('update_report_status_admin', params: {
-            'target_report_id': reportId,
-            'new_status': newStatus,
-          });
-        } catch (_) {
-          await client
-              .from('reports')
-              .update({'status': newStatus})
-              .eq('id', reportId);
-        }
+        await client.rpc(
+          'update_report_status_admin',
+          params: {'target_report_id': reportId, 'new_status': newStatus},
+        );
       } catch (e) {
         debugPrint('AdminRepository.updateReportStatus error: $e');
+        rethrow;
       }
     }
 
@@ -518,27 +629,11 @@ class AdminRepository {
     final client = _supabase;
     if (client != null && _isValidUuid(storyId)) {
       try {
-        try {
-          await client.rpc('moderate_story_admin', params: {
-            'target_story_id': storyId,
-            'new_status': newStatus,
-          });
-          debugPrint('AdminRepository.moderateStory RPC succeeded');
-        } catch (rpcErr) {
-          debugPrint('moderate_story_admin RPC failed ($rpcErr), attempting direct table update');
-          final res = await client
-              .from('stories')
-              .update({'status': newStatus, 'updated_at': DateTime.now().toIso8601String()})
-              .eq('id', storyId)
-              .select();
-
-          if ((res as List).isEmpty) {
-            throw Exception(
-              'Story moderation update was rejected by database permissions (0 rows affected). '
-              'Please ensure Admin RLS policies or moderate_story_admin RPC has been executed.',
-            );
-          }
-        }
+        await client.rpc(
+          'moderate_story_admin',
+          params: {'target_story_id': storyId, 'new_status': newStatus},
+        );
+        debugPrint('AdminRepository.moderateStory RPC succeeded');
       } catch (e) {
         debugPrint('AdminRepository.moderateStory error: $e');
         rethrow;
@@ -550,7 +645,9 @@ class AdminRepository {
       targetType: 'story',
       targetId: storyId,
       targetTitle: storyTitle,
-      details: unmoderate ? 'Scroll restored to public sanctuary' : 'Scroll veiled under moderation shelter',
+      details: unmoderate
+          ? 'Scroll restored to public sanctuary'
+          : 'Scroll veiled under moderation shelter',
     );
   }
 
@@ -579,33 +676,11 @@ class AdminRepository {
     final client = _supabase;
     if (client != null) {
       try {
-        // 1. Try dedicated RPC if available
-        try {
-          await client.rpc('soft_delete_story_admin', params: {
-            'target_story_id': storyId,
-          });
-          debugPrint('AdminRepository.softDeleteStory RPC succeeded');
-        } catch (_) {
-          // 2. Direct table update fallback
-          try {
-            await client
-                .from('stories')
-                .update({
-                  'deleted_at': DateTime.now().toIso8601String(),
-                  'deleted_by_curator': true,
-                  'updated_at': DateTime.now().toIso8601String(),
-                })
-                .eq('id', storyId);
-          } catch (_) {
-            await client
-                .from('stories')
-                .update({
-                  'deleted_at': DateTime.now().toIso8601String(),
-                  'updated_at': DateTime.now().toIso8601String(),
-                })
-                .eq('id', storyId);
-          }
-        }
+        await client.rpc(
+          'soft_delete_story_admin',
+          params: {'target_story_id': storyId},
+        );
+        debugPrint('AdminRepository.softDeleteStory RPC succeeded');
       } catch (e) {
         debugPrint('AdminRepository.softDeleteStory error: $e');
         rethrow;
@@ -646,31 +721,11 @@ class AdminRepository {
     final client = _supabase;
     if (client != null) {
       try {
-        try {
-          await client.rpc('restore_story_admin', params: {
-            'target_story_id': storyId,
-          });
-          debugPrint('AdminRepository.restoreStory RPC succeeded');
-        } catch (_) {
-          try {
-            await client
-                .from('stories')
-                .update({
-                  'deleted_at': null,
-                  'deleted_by_curator': false,
-                  'updated_at': DateTime.now().toIso8601String(),
-                })
-                .eq('id', storyId);
-          } catch (_) {
-            await client
-                .from('stories')
-                .update({
-                  'deleted_at': null,
-                  'updated_at': DateTime.now().toIso8601String(),
-                })
-                .eq('id', storyId);
-          }
-        }
+        await client.rpc(
+          'restore_story_admin',
+          params: {'target_story_id': storyId},
+        );
+        debugPrint('AdminRepository.restoreStory RPC succeeded');
       } catch (e) {
         debugPrint('AdminRepository.restoreStory error: $e');
         rethrow;
@@ -687,21 +742,25 @@ class AdminRepository {
   }
 
   /// Permanently deletes a story from the sanctuary database (admin/curator override)
-  Future<void> permanentlyDeleteStory(String storyId, {String? storyTitle}) async {
+  Future<void> permanentlyDeleteStory(
+    String storyId, {
+    String? storyTitle,
+  }) async {
+    // Evict from caches immediately
+    StoryOfflineCache.removeStory(storyId);
+    CoverCache.remove(storyId);
+
     // Update local stories cache
     _localStories.removeWhere((s) => s.id == storyId);
 
     final client = _supabase;
     if (client != null) {
       try {
-        try {
-          await client.rpc('hard_delete_story_admin', params: {
-            'target_story_id': storyId,
-          });
-          debugPrint('AdminRepository.permanentlyDeleteStory RPC succeeded');
-        } catch (_) {
-          await client.from('stories').delete().eq('id', storyId);
-        }
+        await client.rpc(
+          'hard_delete_story_admin',
+          params: {'target_story_id': storyId},
+        );
+        debugPrint('AdminRepository.permanentlyDeleteStory RPC succeeded');
       } catch (e) {
         debugPrint('AdminRepository.permanentlyDeleteStory error: $e');
         rethrow;
@@ -717,41 +776,126 @@ class AdminRepository {
     );
   }
 
-  /// Automatically purges stories whose 14-day retention grace period has elapsed
-  Future<int> purgeExpiredDeletedStories() async {
+  /// Automatically purges stories whose 14-day retention grace period has elapsed.
+  ///
+  /// Platform-wide and irreversible, so only callers that verified an `admin`
+  /// role (see [canTriggerPurge]) may invoke it; the SQL gate in
+  /// `supabase/harden_purge_rpc_admin_only.sql` enforces the same rule server
+  /// side. Attempts are single-flight and rate limited by [purgeCooldown], and
+  /// every failure is logged then swallowed so CMS loading is never affected.
+  /// There is deliberately no direct-DELETE fallback: client DELETEs are bound
+  /// by the `stories` RLS policy (`auth.uid() = user_id`), use the device clock,
+  /// and would hide a missing or misconfigured RPC.
+  Future<int> purgeExpiredDeletedStories() {
+    final runner = purgeRpc ?? _defaultPurgeRpc();
+    if (runner == null) return Future<int>.value(0);
+
+    // Single-flight first: heartbeat, realtime and refresh share one RPC.
+    final inFlight = _purgeInFlight;
+    if (inFlight != null) return inFlight;
+
+    final now = _clock();
+    if (isPurgeCoolingDown(lastAttempt: _lastPurgeAttempt, now: now)) {
+      return Future<int>.value(0);
+    }
+
+    // Record the attempt before awaiting so failures are also rate limited.
+    _lastPurgeAttempt = now;
+
+    late final Future<int> attempt;
+    attempt = _executePurge(runner).whenComplete(() {
+      if (identical(_purgeInFlight, attempt)) _purgeInFlight = null;
+    });
+    _purgeInFlight = attempt;
+    return attempt;
+  }
+
+  PurgeRpcRunner? _defaultPurgeRpc() {
     final client = _supabase;
-    if (client == null) return 0;
+    if (client == null) return null;
+    return () async => await client.rpc('cleanup_expired_deleted_stories');
+  }
 
+  Future<int> _executePurge(PurgeRpcRunner runner) async {
     try {
-      // 1. Try dedicated RPC cleanup
-      try {
-        final res = await client.rpc('cleanup_expired_deleted_stories');
-        if (res is Map && res['purged_count'] != null) {
-          final count = (res['purged_count'] as num).toInt();
-          if (count > 0) {
-            debugPrint('[AdminRepository] Cleaned up $count stories expired past 14 days.');
-          }
-          return count;
+      final res = await runner().timeout(purgeTimeout);
+      final purged = res is Map ? res['purged_count'] : null;
+      if (purged is num) {
+        final count = purged.toInt();
+        if (count > 0) {
+          debugPrint(
+            '[AdminRepository] Purged $count stories past the 14-day retention window.',
+          );
         }
-      } catch (_) {}
-
-      // 2. Direct table cleanup fallback
-      final cutoff = DateTime.now().subtract(const Duration(days: 14)).toIso8601String();
-      final res = await client
-          .from('stories')
-          .delete()
-          .not('deleted_at', 'is', null)
-          .lt('deleted_at', cutoff)
-          .select('id');
-      final count = (res as List).length;
-      if (count > 0) {
-        debugPrint('[AdminRepository] Direct purge removed $count stories expired past 14 days.');
+        return count;
       }
-      return count;
+      debugPrint(
+        '[AdminRepository] Purge RPC returned an unexpected payload; no rows purged.',
+      );
+      return 0;
     } catch (e) {
-      debugPrint('[AdminRepository] purgeExpiredDeletedStories error: $e');
+      final kind = classifyPurgeFailure(e);
+      debugPrint(
+        '[AdminRepository] Purge skipped (${kind.name}): ${_purgeFailureHint(kind)}',
+      );
       return 0;
     }
+  }
+
+  static String _purgeFailureHint(PurgeFailureKind kind) {
+    switch (kind) {
+      case PurgeFailureKind.permissionDenied:
+        return 'caller is not a platform administrator';
+      case PurgeFailureKind.rpcUnavailable:
+        return 'purge RPC missing, apply supabase/harden_purge_rpc_admin_only.sql';
+      case PurgeFailureKind.network:
+        return 'transient network failure, retry after cooldown';
+      case PurgeFailureKind.database:
+        return 'database rejected the purge';
+      case PurgeFailureKind.unknown:
+        return 'unexpected failure';
+    }
+  }
+
+  /// The global retention purge is reserved for platform administrators.
+  /// Curators keep their per-item moderation powers but never trigger this.
+  static bool canTriggerPurge(String? role) => role == 'admin';
+
+  /// True while the previous attempt is still inside [purgeCooldown].
+  ///
+  /// A clock that moved backwards never locks the purge out permanently.
+  @visibleForTesting
+  static bool isPurgeCoolingDown({
+    required DateTime? lastAttempt,
+    required DateTime now,
+    Duration window = purgeCooldown,
+  }) {
+    if (lastAttempt == null) return false;
+    final elapsed = now.difference(lastAttempt);
+    if (elapsed.isNegative) return false;
+    return elapsed < window;
+  }
+
+  /// Maps purge failures onto stable categories for logging and quiet handling.
+  @visibleForTesting
+  static PurgeFailureKind classifyPurgeFailure(Object error) {
+    if (error is PostgrestException) {
+      if (error.code == '42501') return PurgeFailureKind.permissionDenied;
+      if (error.code == 'PGRST202' ||
+          error.message.contains('Could not find the function')) {
+        return PurgeFailureKind.rpcUnavailable;
+      }
+      return PurgeFailureKind.database;
+    }
+    if (error is TimeoutException) return PurgeFailureKind.network;
+    final message = error.toString();
+    if (message.contains('SocketException') ||
+        message.contains('ClientException') ||
+        message.contains('Failed host lookup') ||
+        message.contains('Connection closed')) {
+      return PurgeFailureKind.network;
+    }
+    return PurgeFailureKind.unknown;
   }
 
   /// Fetches all stories for Admin CMS catalogue with filtering and search
@@ -764,22 +908,27 @@ class AdminRepository {
       _ensureMockDataSeeded();
       var list = List<StoryModel>.from(_localStories);
       if (statusFilter == 'deleted') {
-        list = list.where((s) => s.deletedAt != null).toList();
+        // Only stories quarantined by curators through report moderation
+        list = list
+            .where((s) => s.deletedAt != null && s.deletedByCurator)
+            .toList();
       } else {
-        list = list.where((s) => s.deletedAt == null).toList();
+        // Author private drafts and deleted stories are strictly excluded from admin scrolls
+        list = list
+            .where((s) => s.deletedAt == null && s.status != 'draft')
+            .toList();
         if (statusFilter != null && statusFilter != 'all') {
           list = list.where((s) => s.status == statusFilter).toList();
         }
       }
       if (searchQuery != null && searchQuery.trim().isNotEmpty) {
         final query = searchQuery.trim().toLowerCase();
-        list = list.where((s) => s.title.toLowerCase().contains(query)).toList();
+        list = list
+            .where((s) => s.title.toLowerCase().contains(query))
+            .toList();
       }
       return list;
     }
-
-    // Trigger auto-purge of any expired 14-day deleted stories in the background
-    unawaited(purgeExpiredDeletedStories());
 
     try {
       List<dynamic> responseList = [];
@@ -789,9 +938,15 @@ class AdminRepository {
             .select('*, categories:category_id(name, slug)');
 
         if (statusFilter == 'deleted') {
-          filterBuilder = filterBuilder.not('deleted_at', 'is', null);
+          // Strictly only stories soft-deleted by curators/admin through report moderation
+          filterBuilder = filterBuilder
+              .not('deleted_at', 'is', null)
+              .eq('deleted_by_curator', true);
         } else {
-          filterBuilder = filterBuilder.isFilter('deleted_at', null);
+          // Strictly exclude user drafts and deleted stories from admin view
+          filterBuilder = filterBuilder
+              .isFilter('deleted_at', null)
+              .neq('status', 'draft');
 
           if (statusFilter != null && statusFilter != 'all') {
             filterBuilder = filterBuilder.eq('status', statusFilter);
@@ -799,7 +954,10 @@ class AdminRepository {
         }
 
         if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-          filterBuilder = filterBuilder.ilike('title', '%${searchQuery.trim()}%');
+          filterBuilder = filterBuilder.ilike(
+            'title',
+            '%${searchQuery.trim()}%',
+          );
         }
 
         final res = statusFilter == 'deleted'
@@ -807,15 +965,19 @@ class AdminRepository {
             : await filterBuilder.order('created_at', ascending: false);
         responseList = res as List;
       } catch (catJoinErr) {
-        debugPrint('[AdminRepository.getAllStoriesAdmin] Category join notice: $catJoinErr, falling back to direct select');
-        var fallbackBuilder = client
-            .from('stories')
-            .select('*');
+        debugPrint(
+          '[AdminRepository.getAllStoriesAdmin] Category join notice: $catJoinErr, falling back to direct select',
+        );
+        var fallbackBuilder = client.from('stories').select('*');
 
         if (statusFilter == 'deleted') {
-          fallbackBuilder = fallbackBuilder.not('deleted_at', 'is', null);
+          fallbackBuilder = fallbackBuilder
+              .not('deleted_at', 'is', null)
+              .eq('deleted_by_curator', true);
         } else {
-          fallbackBuilder = fallbackBuilder.isFilter('deleted_at', null);
+          fallbackBuilder = fallbackBuilder
+              .isFilter('deleted_at', null)
+              .neq('status', 'draft');
 
           if (statusFilter != null && statusFilter != 'all') {
             fallbackBuilder = fallbackBuilder.eq('status', statusFilter);
@@ -823,7 +985,10 @@ class AdminRepository {
         }
 
         if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-          fallbackBuilder = fallbackBuilder.ilike('title', '%${searchQuery.trim()}%');
+          fallbackBuilder = fallbackBuilder.ilike(
+            'title',
+            '%${searchQuery.trim()}%',
+          );
         }
 
         final res = statusFilter == 'deleted'
@@ -832,9 +997,8 @@ class AdminRepository {
         responseList = res as List;
       }
 
-      // 1. Resolve author profiles for non-anonymous stories
-      final nonAnonUserIds = responseList
-          .where((item) => (item['is_anonymous'] as bool? ?? true) == false)
+      // 1. Resolve account profiles for moderation, including anonymous stories.
+      final storyOwnerIds = responseList
           .map((item) => item['user_id'] as String?)
           .where((uid) => uid != null && uid.isNotEmpty)
           .cast<String>()
@@ -844,22 +1008,26 @@ class AdminRepository {
       final penNames = <String, String>{};
       final avatars = <String, String>{};
 
-      if (nonAnonUserIds.isNotEmpty) {
+      if (storyOwnerIds.isNotEmpty) {
         try {
           final profilesRes = await client
               .from('profiles')
               .select('id, pen_name, avatar_url')
-              .inFilter('id', nonAnonUserIds);
+              .inFilter('id', storyOwnerIds);
           for (final p in profilesRes as List) {
             final m = p as Map<String, dynamic>;
             final id = m['id'] as String?;
             if (id != null) {
               if (m['pen_name'] != null) penNames[id] = m['pen_name'] as String;
-              if (m['avatar_url'] != null) avatars[id] = m['avatar_url'] as String;
+              if (m['avatar_url'] != null) {
+                avatars[id] = m['avatar_url'] as String;
+              }
             }
           }
         } catch (profileErr) {
-          debugPrint('[AdminRepository.getAllStoriesAdmin] Profile lookup notice: $profileErr');
+          debugPrint(
+            '[AdminRepository.getAllStoriesAdmin] Profile lookup notice: $profileErr',
+          );
         }
       }
 
@@ -905,11 +1073,21 @@ class AdminRepository {
             content: map['content'] as String? ?? '',
             isAnonymous: isAnon,
             authorName: authorName,
+            moderationAuthorName: isAnon && authorId != null
+                ? (penNames[authorId] ?? authorId)
+                : null,
             authorAvatarUrl: authorAvatar,
             coverUrl: map['cover_url'] as String?,
-            publishedAt: map['published_at'] != null ? DateTime.tryParse(map['published_at'] as String) : null,
-            createdAt: map['created_at'] != null ? DateTime.tryParse(map['created_at'] as String) ?? DateTime.now() : DateTime.now(),
-            deletedAt: map['deleted_at'] != null ? DateTime.tryParse(map['deleted_at'] as String) : null,
+            publishedAt: map['published_at'] != null
+                ? DateTime.tryParse(map['published_at'] as String)
+                : null,
+            createdAt: map['created_at'] != null
+                ? DateTime.tryParse(map['created_at'] as String) ??
+                      DateTime.now()
+                : DateTime.now(),
+            deletedAt: map['deleted_at'] != null
+                ? DateTime.tryParse(map['deleted_at'] as String)
+                : null,
             deletedByCurator: map['deleted_by_curator'] as bool? ?? false,
             status: map['status'] as String? ?? 'published',
             viewsCount: (map['views_count'] as num?)?.toInt() ?? 0,
@@ -971,7 +1149,9 @@ class AdminRepository {
     final newCat = CategoryModel(
       id: 'cat-${DateTime.now().millisecondsSinceEpoch}',
       name: trimmedName,
-      slug: slug.isEmpty ? 'realm-${DateTime.now().millisecondsSinceEpoch}' : slug,
+      slug: slug.isEmpty
+          ? 'realm-${DateTime.now().millisecondsSinceEpoch}'
+          : slug,
       description: description?.trim(),
     );
 
@@ -990,10 +1170,16 @@ class AdminRepository {
     try {
       final insertData = {
         'name': trimmedName,
-        'slug': slug.isEmpty ? 'realm-${DateTime.now().millisecondsSinceEpoch}' : slug,
+        'slug': slug.isEmpty
+            ? 'realm-${DateTime.now().millisecondsSinceEpoch}'
+            : slug,
         'description': description?.trim(),
       };
-      final res = await client.from('categories').insert(insertData).select().single();
+      final res = await client
+          .from('categories')
+          .insert(insertData)
+          .select()
+          .single();
       final cat = CategoryModel.fromMap(res);
       _localCategories.add(cat);
       await recordAuditLog(
@@ -1005,16 +1191,22 @@ class AdminRepository {
       );
       return cat;
     } catch (e) {
-      debugPrint('AdminRepository.createCategory error (adding to local fallback): $e');
-      _localCategories.add(newCat);
-      await recordAuditLog(
-        action: 'create_category',
-        targetType: 'category',
-        targetId: newCat.id,
-        targetTitle: newCat.name,
-        details: 'Forged realm #${newCat.slug}',
-      );
-      return newCat;
+      debugPrint('AdminRepository.createCategory error: $e');
+      final errStr = e.toString().toLowerCase();
+      if (errStr.contains('42501') ||
+          errStr.contains('row-level security') ||
+          errStr.contains('violates row-level security')) {
+        throw Exception(
+          'Supabase RLS permission denied (42501). Run fix_categories_permissions.sql in Supabase SQL Editor.',
+        );
+      } else if (errStr.contains('duplicate key') ||
+          errStr.contains('23505') ||
+          errStr.contains('unique constraint')) {
+        throw Exception(
+          'A realm with the name or slug "$trimmedName" already exists.',
+        );
+      }
+      rethrow;
     }
   }
 
@@ -1041,12 +1233,19 @@ class AdminRepository {
     final client = _supabase;
     if (client != null) {
       try {
-        await client.from('categories').update({
-          'name': trimmedName,
-          'description': description?.trim(),
-        }).eq('id', id);
+        await client
+            .from('categories')
+            .update({'name': trimmedName, 'description': description?.trim()})
+            .eq('id', id);
       } catch (e) {
         debugPrint('AdminRepository.updateCategory error: $e');
+        final errStr = e.toString().toLowerCase();
+        if (errStr.contains('42501') || errStr.contains('row-level security')) {
+          throw Exception(
+            'Supabase RLS permission denied (42501). Run fix_categories_permissions.sql script.',
+          );
+        }
+        rethrow;
       }
     }
 
@@ -1083,7 +1282,9 @@ class AdminRepository {
   }
 
   /// Fetches registered authors directory
-  Future<List<AdminAuthorModel>> getAllAuthorsAdmin({String? searchQuery}) async {
+  Future<List<AdminAuthorModel>> getAllAuthorsAdmin({
+    String? searchQuery,
+  }) async {
     final client = _supabase;
     if (client == null) {
       if (_localAuthors.isEmpty) {
@@ -1091,7 +1292,9 @@ class AdminRepository {
       }
       return _localAuthors.where((a) {
         if (searchQuery == null || searchQuery.trim().isEmpty) return true;
-        return a.penName.toLowerCase().contains(searchQuery.trim().toLowerCase());
+        return a.penName.toLowerCase().contains(
+          searchQuery.trim().toLowerCase(),
+        );
       }).toList();
     }
 
@@ -1101,26 +1304,36 @@ class AdminRepository {
           .select('id, pen_name, bio, avatar_url, role, created_at');
 
       if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-        filterBuilder = filterBuilder.ilike('pen_name', '%${searchQuery.trim()}%');
+        filterBuilder = filterBuilder.ilike(
+          'pen_name',
+          '%${searchQuery.trim()}%',
+        );
       }
 
-      final response = await filterBuilder.order('created_at', ascending: false);
-      final authors = <AdminAuthorModel>[];
+      final response = await filterBuilder.order(
+        'created_at',
+        ascending: false,
+      );
+      final rows = response as List;
+      final authorIds = <String>[
+        for (final item in rows) (item as Map)['id'] as String,
+      ];
 
-      for (final item in response as List) {
-        final authorId = item['id'] as String;
-        int count = 0;
-        try {
+      // One batch query for every author: draft and moderated stories count,
+      // only soft-deleted rows are excluded.
+      final storyCounts = await AdminRepository.loadStoriesCounts(
+        authorIds: authorIds,
+        fetchStories: (batchIds) async {
           final countRes = await client
               .from('stories')
-              .select('id')
-              .eq('user_id', authorId)
+              .select('user_id')
+              .inFilter('user_id', batchIds)
               .isFilter('deleted_at', null);
-          count = countRes.length;
-        } catch (_) {}
+          return countRes as List;
+        },
+      );
 
-        authors.add(AdminAuthorModel.fromMap(item as Map<String, dynamic>, storiesCount: count));
-      }
+      final authors = AdminRepository.buildAuthorModels(rows, storyCounts);
 
       // Sync local cache
       _localAuthors.clear();
@@ -1131,6 +1344,62 @@ class AdminRepository {
       debugPrint('AdminRepository.getAllAuthorsAdmin error: $e');
       return [];
     }
+  }
+
+  /// Groups story rows from the batch count query into per-author counts.
+  ///
+  /// Each returned row is counted exactly once and attributed only through its
+  /// `user_id`; rows without an author id are ignored instead of creating a
+  /// phantom entry.
+  @visibleForTesting
+  static Map<String, int> countStoriesByAuthor(List<dynamic> storyRows) {
+    final counts = <String, int>{};
+    for (final story in storyRows) {
+      final authorId = (story as Map)['user_id']?.toString();
+      if (authorId != null && authorId.isNotEmpty) {
+        counts[authorId] = (counts[authorId] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }
+
+  /// Loads per-author story counts with a single batch query.
+  ///
+  /// Skips the query entirely for an empty [authorIds] list, and degrades to
+  /// zero counts when the query fails (the previous per-author fallback).
+  @visibleForTesting
+  static Future<Map<String, int>> loadStoriesCounts({
+    required List<String> authorIds,
+    required Future<List<dynamic>> Function(List<String> authorIds)?
+    fetchStories,
+  }) async {
+    if (fetchStories == null || authorIds.isEmpty) return <String, int>{};
+    try {
+      return countStoriesByAuthor(await fetchStories(authorIds));
+    } catch (e) {
+      debugPrint('AdminRepository.getAllAuthorsAdmin story count notice: $e');
+      return <String, int>{};
+    }
+  }
+
+  /// Maps profile rows to author models in the same order, defaulting any
+  /// author without stories to a count of 0.
+  @visibleForTesting
+  static List<AdminAuthorModel> buildAuthorModels(
+    List<dynamic> profileRows,
+    Map<String, int> storyCounts,
+  ) {
+    final authors = <AdminAuthorModel>[];
+    for (final item in profileRows) {
+      final row = item as Map<String, dynamic>;
+      authors.add(
+        AdminAuthorModel.fromMap(
+          row,
+          storiesCount: storyCounts[row['id']] ?? 0,
+        ),
+      );
+    }
+    return authors;
   }
 
   void _seedMockAuthors() {
@@ -1223,12 +1492,43 @@ class AdminRepository {
 
   void _seedMockCategories() {
     _localCategories.addAll([
-      const CategoryModel(id: 'cat-1', name: 'Reflections', slug: 'reflections', description: 'Introspective essays on memory and quiet thought'),
-      const CategoryModel(id: 'cat-2', name: 'Philosophy', slug: 'philosophy', description: 'Explorations into meaning, ethics, and existential wonder'),
-      const CategoryModel(id: 'cat-3', name: 'Solitude', slug: 'solitude', description: 'Meditations penned in stillness and solitude'),
-      const CategoryModel(id: 'cat-4', name: 'Nostalgia', slug: 'nostalgia', description: 'Reminiscences of faded summers and vintage days'),
-      const CategoryModel(id: 'cat-5', name: 'Whispers', slug: 'whispers', description: 'Delicate fragments of poetry and midnight observations'),
-      const CategoryModel(id: 'cat-6', name: 'Chronicles', slug: 'chronicles', description: 'Extended serialized memoirs and historical reflections'),
+      const CategoryModel(
+        id: 'cat-1',
+        name: 'Reflections',
+        slug: 'reflections',
+        description: 'Introspective essays on memory and quiet thought',
+      ),
+      const CategoryModel(
+        id: 'cat-2',
+        name: 'Philosophy',
+        slug: 'philosophy',
+        description:
+            'Explorations into meaning, ethics, and existential wonder',
+      ),
+      const CategoryModel(
+        id: 'cat-3',
+        name: 'Solitude',
+        slug: 'solitude',
+        description: 'Meditations penned in stillness and solitude',
+      ),
+      const CategoryModel(
+        id: 'cat-4',
+        name: 'Nostalgia',
+        slug: 'nostalgia',
+        description: 'Reminiscences of faded summers and vintage days',
+      ),
+      const CategoryModel(
+        id: 'cat-5',
+        name: 'Whispers',
+        slug: 'whispers',
+        description: 'Delicate fragments of poetry and midnight observations',
+      ),
+      const CategoryModel(
+        id: 'cat-6',
+        name: 'Chronicles',
+        slug: 'chronicles',
+        description: 'Extended serialized memoirs and historical reflections',
+      ),
     ]);
   }
 

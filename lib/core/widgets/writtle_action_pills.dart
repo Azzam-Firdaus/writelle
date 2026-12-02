@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 
@@ -10,6 +12,12 @@ class WrittleLikePill extends StatefulWidget {
   final VoidCallback? onTap;
   final bool Function()? onBeforeTap;
   final bool isCompact;
+  final bool isLarge;
+  final bool showCount;
+  final double? iconSize;
+  final double? countFontSize;
+  final double? compactWidth;
+  final double compactHeight;
 
   const WrittleLikePill({
     super.key,
@@ -18,6 +26,12 @@ class WrittleLikePill extends StatefulWidget {
     this.onTap,
     this.onBeforeTap,
     this.isCompact = false,
+    this.isLarge = false,
+    this.showCount = true,
+    this.iconSize,
+    this.countFontSize,
+    this.compactWidth,
+    this.compactHeight = 44,
   });
 
   @override
@@ -49,19 +63,13 @@ class _WrittleLikePillState extends State<WrittleLikePill>
       TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.90), weight: 30),
       TweenSequenceItem(tween: Tween(begin: 0.90, end: 1.14), weight: 40),
       TweenSequenceItem(tween: Tween(begin: 1.14, end: 1.0), weight: 30),
-    ]).animate(CurvedAnimation(
-      parent: _animController,
-      curve: Curves.easeOutBack,
-    ));
+    ]).animate(CurvedAnimation(parent: _animController, curve: Curves.easeOut));
 
     _rotationAnimation = TweenSequence<double>([
       TweenSequenceItem(tween: Tween(begin: 0.0, end: -0.10), weight: 30),
       TweenSequenceItem(tween: Tween(begin: -0.10, end: 0.10), weight: 40),
       TweenSequenceItem(tween: Tween(begin: 0.10, end: 0.0), weight: 30),
-    ]).animate(CurvedAnimation(
-      parent: _animController,
-      curve: Curves.easeOut,
-    ));
+    ]).animate(CurvedAnimation(parent: _animController, curve: Curves.easeOut));
     _animController.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
         setState(() {
@@ -75,7 +83,8 @@ class _WrittleLikePillState extends State<WrittleLikePill>
   void didUpdateWidget(covariant WrittleLikePill oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!_isProcessing &&
-        (oldWidget.isLiked != widget.isLiked || oldWidget.likesCount != widget.likesCount)) {
+        (oldWidget.isLiked != widget.isLiked ||
+            oldWidget.likesCount != widget.likesCount)) {
       _liked = widget.isLiked;
       _count = widget.likesCount;
     }
@@ -87,9 +96,20 @@ class _WrittleLikePillState extends State<WrittleLikePill>
     super.dispose();
   }
 
+  bool _canInteract() {
+    if (widget.onBeforeTap != null) {
+      return widget.onBeforeTap!();
+    }
+    try {
+      return Supabase.instance.client.auth.currentUser != null;
+    } catch (_) {
+      return true;
+    }
+  }
+
   void _handleTap() {
     if (widget.onTap == null || _isProcessing) return;
-    if (widget.onBeforeTap != null && !widget.onBeforeTap!()) {
+    if (!_canInteract()) {
       widget.onTap!();
       return;
     }
@@ -114,11 +134,11 @@ class _WrittleLikePillState extends State<WrittleLikePill>
 
     final bgColor = _liked
         ? (isDark
-            ? activeColor.withValues(alpha: 0.20)
-            : const Color(0xFFFBF1EC))
+              ? activeColor.withValues(alpha: 0.20)
+              : const Color(0xFFFBF1EC))
         : (isDark
-            ? AppColors.softParchment.withValues(alpha: 0.08)
-            : AppColors.softParchment.withValues(alpha: 0.65));
+              ? AppColors.softParchment.withValues(alpha: 0.08)
+              : AppColors.softParchment.withValues(alpha: 0.65));
 
     final borderColor = _liked
         ? activeColor.withValues(alpha: 0.40)
@@ -130,38 +150,65 @@ class _WrittleLikePillState extends State<WrittleLikePill>
         color: Colors.transparent,
         child: InkWell(
           onTap: widget.onTap != null ? _handleTap : null,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(widget.isLarge ? 8 : 6),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.isCompact ? 8 : 12,
-              vertical: widget.isCompact ? 4 : 6,
-            ),
+            constraints: widget.isCompact
+                ? BoxConstraints(
+                    minWidth: widget.compactWidth ?? 48,
+                    minHeight: widget.compactHeight,
+                    maxHeight: widget.compactHeight,
+                  )
+                : const BoxConstraints(minWidth: 44, minHeight: 44),
+            padding: widget.isCompact
+                ? (widget.showCount && _count > 0
+                      ? const EdgeInsets.symmetric(horizontal: 8)
+                      : EdgeInsets.zero)
+                : EdgeInsets.symmetric(
+                    horizontal: widget.isLarge ? 14 : 12,
+                    vertical: widget.isLarge ? 8 : 6,
+                  ),
             decoration: BoxDecoration(
               color: bgColor,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(widget.isLarge ? 8 : 6),
               border: Border.all(color: borderColor, width: 0.9),
             ),
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisSize: widget.isCompact
+                  ? MainAxisSize.min
+                  : MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 RotationTransition(
                   turns: _rotationAnimation,
-                  child: Icon(
-                    _liked ? Icons.favorite : Icons.favorite_border,
-                    size: widget.isCompact ? 14 : 16,
-                    color: _liked ? activeColor : inactiveColor,
+                  child: Tooltip(
+                    message: _liked ? 'Unlike story' : 'Like story',
+                    child: Icon(
+                      _liked ? Icons.favorite : Icons.favorite_border,
+                      size:
+                          widget.iconSize ??
+                          (widget.isLarge ? 18 : (widget.isCompact ? 14 : 16)),
+                      color: _liked ? activeColor : inactiveColor,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 5),
-                Text(
-                  '$_count',
-                  style: AppTypography.captionMeta.copyWith(
-                    fontSize: widget.isCompact ? 11.5 : 12.5,
-                    fontWeight: _liked ? FontWeight.bold : FontWeight.w500,
-                    color: _liked ? activeColor : AppColors.textPrimaryColor(context),
+                if (widget.showCount && _count > 0) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    '$_count',
+                    style: AppTypography.captionMeta.copyWith(
+                      fontSize:
+                          widget.countFontSize ??
+                          (widget.isLarge
+                              ? 13.5
+                              : (widget.isCompact ? 11.5 : 12.5)),
+                      fontWeight: _liked ? FontWeight.bold : FontWeight.w500,
+                      color: _liked
+                          ? activeColor
+                          : AppColors.textPrimaryColor(context),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -177,7 +224,11 @@ class WrittleBookmarkPill extends StatefulWidget {
   final VoidCallback? onTap;
   final bool Function()? onBeforeTap;
   final bool isCompact;
+  final bool isLarge;
   final String? label;
+  final double? iconSize;
+  final double? compactWidth;
+  final double compactHeight;
 
   const WrittleBookmarkPill({
     super.key,
@@ -185,7 +236,11 @@ class WrittleBookmarkPill extends StatefulWidget {
     this.onTap,
     this.onBeforeTap,
     this.isCompact = false,
+    this.isLarge = false,
     this.label,
+    this.iconSize,
+    this.compactWidth,
+    this.compactHeight = 44,
   });
 
   @override
@@ -197,6 +252,7 @@ class _WrittleBookmarkPillState extends State<WrittleBookmarkPill>
   late AnimationController _animController;
   late Animation<double> _scaleAnimation;
   late bool _bookmarked;
+  bool _isProcessing = false;
 
   @override
   void initState() {
@@ -208,14 +264,22 @@ class _WrittleBookmarkPillState extends State<WrittleBookmarkPill>
       duration: const Duration(milliseconds: 320),
     );
 
-    _scaleAnimation = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.72), weight: 25),
-      TweenSequenceItem(tween: Tween(begin: 0.72, end: 1.38), weight: 45),
-      TweenSequenceItem(tween: Tween(begin: 1.38, end: 1.0), weight: 30),
-    ]).animate(CurvedAnimation(
-      parent: _animController,
-      curve: Curves.easeInOutBack,
-    ));
+    _scaleAnimation =
+        TweenSequence<double>([
+          TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.72), weight: 25),
+          TweenSequenceItem(tween: Tween(begin: 0.72, end: 1.38), weight: 45),
+          TweenSequenceItem(tween: Tween(begin: 1.38, end: 1.0), weight: 30),
+        ]).animate(
+          CurvedAnimation(parent: _animController, curve: Curves.easeInOut),
+        );
+
+    _animController.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+      }
+    });
   }
 
   @override
@@ -232,9 +296,20 @@ class _WrittleBookmarkPillState extends State<WrittleBookmarkPill>
     super.dispose();
   }
 
+  bool _canInteract() {
+    if (widget.onBeforeTap != null) {
+      return widget.onBeforeTap!();
+    }
+    try {
+      return Supabase.instance.client.auth.currentUser != null;
+    } catch (_) {
+      return true;
+    }
+  }
+
   void _handleTap() {
-    if (widget.onTap == null) return;
-    if (widget.onBeforeTap != null && !widget.onBeforeTap!()) {
+    if (widget.onTap == null || _isProcessing) return;
+    if (!_canInteract()) {
       widget.onTap!();
       return;
     }
@@ -242,6 +317,7 @@ class _WrittleBookmarkPillState extends State<WrittleBookmarkPill>
 
     setState(() {
       _bookmarked = !_bookmarked;
+      _isProcessing = true;
     });
 
     _animController.forward(from: 0.0);
@@ -256,14 +332,16 @@ class _WrittleBookmarkPillState extends State<WrittleBookmarkPill>
 
     final bgColor = _bookmarked
         ? (isDark
-            ? AppColors.canaryAccent.withValues(alpha: 0.22)
-            : AppColors.canaryYellow.withValues(alpha: 0.55))
+              ? AppColors.canaryAccent.withValues(alpha: 0.22)
+              : AppColors.canaryYellow.withValues(alpha: 0.55))
         : (isDark
-            ? AppColors.softParchment.withValues(alpha: 0.08)
-            : AppColors.softParchment.withValues(alpha: 0.65));
+              ? AppColors.softParchment.withValues(alpha: 0.08)
+              : AppColors.softParchment.withValues(alpha: 0.65));
 
     final borderColor = _bookmarked
-        ? (isDark ? AppColors.canaryAccent.withValues(alpha: 0.50) : AppColors.canaryAccent.withValues(alpha: 0.70))
+        ? (isDark
+              ? AppColors.canaryAccent.withValues(alpha: 0.50)
+              : AppColors.canaryAccent.withValues(alpha: 0.70))
         : AppColors.hairline;
 
     return ScaleTransition(
@@ -272,38 +350,109 @@ class _WrittleBookmarkPillState extends State<WrittleBookmarkPill>
         color: Colors.transparent,
         child: InkWell(
           onTap: widget.onTap != null ? _handleTap : null,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(widget.isLarge ? 8 : 6),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.label != null ? 12 : (widget.isCompact ? 9 : 12),
-              vertical: widget.isCompact ? 4 : 6,
-            ),
+            constraints: widget.isCompact
+                ? BoxConstraints.tightFor(
+                    width: widget.compactWidth ?? 48,
+                    height: widget.compactHeight,
+                  )
+                : const BoxConstraints(minWidth: 44, minHeight: 44),
+            padding: widget.isCompact
+                ? EdgeInsets.zero
+                : EdgeInsets.symmetric(
+                    horizontal: widget.isLarge
+                        ? (widget.label != null ? 14 : 12)
+                        : (widget.label != null ? 12 : 12),
+                    vertical: widget.isLarge ? 8 : 6,
+                  ),
             decoration: BoxDecoration(
               color: bgColor,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(widget.isLarge ? 8 : 6),
               border: Border.all(color: borderColor, width: 0.9),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  _bookmarked ? Icons.bookmark : Icons.bookmark_border,
-                  size: widget.isCompact ? 14 : 16,
-                  color: _bookmarked ? activeColor : inactiveColor,
+                Tooltip(
+                  message: _bookmarked ? 'Remove bookmark' : 'Save story',
+                  child: Icon(
+                    _bookmarked ? Icons.bookmark : Icons.bookmark_border,
+                    size:
+                        widget.iconSize ??
+                        (widget.isLarge ? 18 : (widget.isCompact ? 14 : 16)),
+                    color: _bookmarked ? activeColor : inactiveColor,
+                  ),
                 ),
                 if (widget.label != null) ...[
                   const SizedBox(width: 5),
                   Text(
                     widget.label!,
                     style: AppTypography.captionMeta.copyWith(
-                      fontSize: widget.isCompact ? 11.5 : 12.5,
-                      fontWeight: _bookmarked ? FontWeight.bold : FontWeight.w600,
-                      color: _bookmarked ? activeColor : AppColors.textPrimaryColor(context),
+                      fontSize: widget.isLarge
+                          ? 13.5
+                          : (widget.isCompact ? 11.5 : 12.5),
+                      fontWeight: _bookmarked
+                          ? FontWeight.bold
+                          : FontWeight.w600,
+                      color: _bookmarked
+                          ? activeColor
+                          : AppColors.textPrimaryColor(context),
                     ),
                   ),
                 ],
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Comment action in the same editorial vocabulary as Like, Save, and Share.
+class WrittleCommentPill extends StatelessWidget {
+  final VoidCallback? onTap;
+  final double iconSize;
+  final double width;
+  final double height;
+
+  const WrittleCommentPill({
+    super.key,
+    this.onTap,
+    this.iconSize = 20,
+    this.width = 48,
+    this.height = 44,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final background = isDark
+        ? AppColors.softParchment.withValues(alpha: 0.08)
+        : AppColors.softParchment.withValues(alpha: 0.65);
+
+    return Tooltip(
+      message: 'Comments',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.hairline, width: 0.9),
+            ),
+            child: Icon(
+              Icons.mode_comment_outlined,
+              size: iconSize,
+              color: AppColors.burntSienna,
             ),
           ),
         ),

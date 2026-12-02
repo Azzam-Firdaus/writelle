@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/services/connectivity_service.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_typography.dart';
 import '../core/widgets/writtle_auth_guard.dart';
 import '../providers/auth_provider.dart';
 import '../providers/feed_provider.dart';
+import '../providers/story_interaction_provider.dart';
+import '../repositories/follow_repository.dart';
 import 'bookmarks/bookmarks_screen.dart';
 import 'editor/story_editor_screen.dart';
 import 'feed/home_feed_screen.dart';
@@ -32,14 +36,55 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     RepaintBoundary(child: ProfileScreen()),
   ];
 
+  StreamSubscription<bool>? _connectivitySub;
+  bool _wasOffline = false;
+
   @override
   void initState() {
     super.initState();
+    _setupGlobalRealtime();
+    _initConnectivitySync();
+  }
+
+  void _initConnectivitySync() {
+    final connectivity = WrittleConnectivityService.instance;
+    _wasOffline = !connectivity.isOnline;
+    _connectivitySub = connectivity.onConnectivityChanged.listen((isOnline) {
+      if (!isOnline) {
+        _wasOffline = true;
+      } else {
+        if (_wasOffline) {
+          _wasOffline = false;
+          _syncAllSanctuaryData();
+        }
+      }
+    });
+  }
+
+  /// Automatically synchronizes all sanctuary data and restores real-time channels
+  /// as soon as an internet connection is re-established.
+  void _syncAllSanctuaryData() {
+    if (!mounted) return;
+    debugPrint('[MainShellScreen] Internet restored: auto-syncing sanctuary & reconnecting realtime...');
+
+    // 1. Invalidate and re-fetch all active sanctuary tabs
+    ref.invalidate(feedStoriesProvider);
+    ref.invalidate(exploreStoriesProvider);
+    ref.invalidate(bookmarkedStoriesProvider);
+    ref.invalidate(categoriesProvider);
+    ref.invalidate(currentUserProfileProvider);
+    ref.invalidate(myPublishedStoriesProvider);
+    ref.invalidate(myDraftStoriesProvider);
+    ref.invalidate(myTrashStoriesProvider);
+    ref.invalidate(searchAuthorsProvider);
+
+    // 2. Re-establish live Supabase Realtime channel
     _setupGlobalRealtime();
   }
 
   @override
   void dispose() {
+    _connectivitySub?.cancel();
     if (_globalRealtimeChannel != null) {
       try {
         Supabase.instance.client.removeChannel(_globalRealtimeChannel!);
@@ -49,6 +94,12 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
   }
 
   void _setupGlobalRealtime() {
+    if (_globalRealtimeChannel != null) {
+      try {
+        Supabase.instance.client.removeChannel(_globalRealtimeChannel!);
+      } catch (_) {}
+      _globalRealtimeChannel = null;
+    }
     try {
       final client = Supabase.instance.client;
       final channelName = 'public:global_feed_realtime_${DateTime.now().millisecondsSinceEpoch}';
@@ -59,39 +110,119 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'likes',
-            callback: (_) {
-              if (mounted) {
-                ref.invalidate(feedStoriesProvider);
-                ref.invalidate(exploreStoriesProvider);
-                ref.invalidate(bookmarkedStoriesProvider);
-                ref.invalidate(myPublishedStoriesProvider);
-              }
+            callback: (payload) {
+              final myId = client.auth.currentUser?.id;
+              final recordUserId = payload.newRecord['user_id'] ?? payload.oldRecord['user_id'];
+              // Skip if current user triggered it (already handled instantly via optimistic state)
+              if (myId != null && recordUserId == myId) return;
+
+              final storyId = (payload.newRecord['story_id'] ?? payload.oldRecord['story_id']) as String?;
+              if (storyId == null || storyId.isEmpty) return;
+
+              final delta = payload.eventType == PostgresChangeEvent.delete ? -1 : 1;
+              ref.read(storyInteractionProvider.notifier).notifyRemoteLikeDelta(storyId, delta);
+              ref.read(feedStoriesProvider.notifier).handleRealtimeLikeChange(storyId, delta);
+              ref.read(exploreStoriesProvider.notifier).handleRealtimeLikeChange(storyId, delta);
             },
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'bookmarks',
-            callback: (_) {
-              if (mounted) {
-                ref.invalidate(feedStoriesProvider);
-                ref.invalidate(exploreStoriesProvider);
-                ref.invalidate(bookmarkedStoriesProvider);
-                ref.invalidate(myPublishedStoriesProvider);
-              }
+            callback: (payload) {
+              final myId = client.auth.currentUser?.id;
+              final recordUserId = payload.newRecord['user_id'] ?? payload.oldRecord['user_id'];
+              if (myId != null && recordUserId != myId) return;
+
+              final storyId = (payload.newRecord['story_id'] ?? payload.oldRecord['story_id']) as String?;
+              if (storyId == null || storyId.isEmpty) return;
+
+              ref.invalidate(bookmarkedStoriesProvider);
             },
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'stories',
-            callback: (_) {
-              if (mounted) {
-                ref.invalidate(feedStoriesProvider);
-                ref.invalidate(exploreStoriesProvider);
-                ref.invalidate(bookmarkedStoriesProvider);
-                ref.invalidate(myPublishedStoriesProvider);
+            callback: (payload) async {
+              try {
+                if (payload.eventType == PostgresChangeEvent.delete) {
+                  final storyId = payload.oldRecord['id'] as String?;
+                  if (storyId != null) {
+                    ref.read(feedStoriesProvider.notifier).handleRealtimeStoryDelete(storyId);
+                    ref.read(exploreStoriesProvider.notifier).handleRealtimeStoryDelete(storyId);
+                  }
+                  return;
+                }
+
+                final record = payload.newRecord;
+                final storyId = record['id'] as String?;
+                if (storyId == null) return;
+
+                final deletedAt = record['deleted_at'];
+                final status = record['status'] as String? ?? 'published';
+                if (deletedAt != null || status != 'published') {
+                  ref.read(feedStoriesProvider.notifier).handleRealtimeStoryDelete(storyId);
+                  ref.read(exploreStoriesProvider.notifier).handleRealtimeStoryDelete(storyId);
+                  return;
+                }
+
+                // If views_count changed on an update, sync reads count in-place instantly across all widgets and screens
+                if (payload.eventType == PostgresChangeEvent.update && record['views_count'] != null) {
+                  final newViews = (record['views_count'] as num).toInt();
+                  ref.read(storyInteractionProvider.notifier).notifyRemoteViewsCount(storyId, newViews);
+                  ref.read(feedStoriesProvider.notifier).handleRealtimeViewsChange(storyId, newViews);
+                  ref.read(exploreStoriesProvider.notifier).handleRealtimeViewsChange(storyId, newViews);
+                }
+
+                final story = await ref.read(storyRepositoryProvider).getStoryById(storyId);
+                if (story != null && mounted) {
+                  if (payload.eventType == PostgresChangeEvent.insert) {
+                    ref.read(feedStoriesProvider.notifier).handleRealtimeStoryInsert(story);
+                    ref.read(exploreStoriesProvider.notifier).handleRealtimeStoryInsert(story);
+                  } else if (payload.eventType == PostgresChangeEvent.update) {
+                    ref.read(feedStoriesProvider.notifier).handleRealtimeStoryUpdate(story);
+                    ref.read(exploreStoriesProvider.notifier).handleRealtimeStoryUpdate(story);
+                  }
+                }
+              } catch (e) {
+                debugPrint('[MainShellScreen] Realtime story processing notice: $e');
               }
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'profiles',
+            callback: (payload) {
+              final myId = client.auth.currentUser?.id;
+              final changedId = (payload.newRecord['id'] ?? payload.oldRecord['id']) as String?;
+              ref.invalidate(searchAuthorsProvider);
+              if (myId != null && changedId == myId) {
+                ref.invalidate(currentUserProfileProvider);
+              }
+              if (changedId != null) {
+                ref.invalidate(userFollowStatsProvider(changedId));
+              }
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'follows',
+            callback: (payload) {
+              final followerId = (payload.newRecord['follower_id'] ?? payload.oldRecord['follower_id']) as String?;
+              final followingId = (payload.newRecord['following_id'] ?? payload.oldRecord['following_id']) as String?;
+              if (followingId != null) {
+                ref.invalidate(isFollowingTargetProvider(followingId));
+                ref.invalidate(userFollowStatsProvider(followingId));
+                ref.invalidate(userFollowersProvider(followingId));
+              }
+              if (followerId != null) {
+                ref.invalidate(userFollowStatsProvider(followerId));
+                ref.invalidate(userFollowingProvider(followerId));
+              }
+              ref.invalidate(searchAuthorsProvider);
             },
           )
           .subscribe();
@@ -219,33 +350,12 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
                 if (navIndex == 2) {
                   _onWritePressed();
                 } else if (navIndex == 0) {
-                  ref.invalidate(feedStoriesProvider);
                   setState(() => _currentScreenIndex = 0);
                 } else if (navIndex == 1) {
                   setState(() => _currentScreenIndex = 1);
                 } else if (navIndex == 3) {
-                  final isAuth = ref.read(isAuthenticatedProvider);
-                  if (!isAuth) {
-                    WrittleAuthGuard.showAuthPrompt(
-                      context,
-                      title: 'Keepsakes Sanctuary',
-                      message: 'Please sign in or create an account to access and preserve your keepsake tales.',
-                      onSuccess: () {
-                        if (mounted) {
-                          ref.invalidate(bookmarkedStoriesProvider);
-                          setState(() => _currentScreenIndex = 2);
-                        }
-                      },
-                    );
-                    return;
-                  }
-                  ref.invalidate(bookmarkedStoriesProvider);
                   setState(() => _currentScreenIndex = 2);
                 } else if (navIndex == 4) {
-                  ref.invalidate(myPublishedStoriesProvider);
-                  ref.invalidate(myDraftStoriesProvider);
-                  ref.invalidate(myTrashStoriesProvider);
-                  ref.invalidate(currentUserProfileProvider);
                   setState(() => _currentScreenIndex = 3);
                 }
               },

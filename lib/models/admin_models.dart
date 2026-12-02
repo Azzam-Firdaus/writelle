@@ -1,5 +1,5 @@
 /// Models representing administration, analytics, moderation, and curator audit logs.
-/// Ref: docs/DATABASE_AND_API.md
+/// Ref: docs/technical/DATABASE_AND_API.md
 library;
 
 class AdminStatsModel {
@@ -66,6 +66,7 @@ class AdminReportModel {
   final DateTime createdAt;
   final String? storyStatus; // 'published' | 'moderated' | 'draft'
   final String? storyAuthor;
+  final String? moderationAuthorName;
   final bool isStoryAnonymous;
   final DateTime? storyDeletedAt;
   final bool storyDeletedByCurator;
@@ -84,6 +85,7 @@ class AdminReportModel {
     required this.createdAt,
     this.storyStatus,
     this.storyAuthor,
+    this.moderationAuthorName,
     this.isStoryAnonymous = false,
     this.storyDeletedAt,
     this.storyDeletedByCurator = false,
@@ -146,6 +148,7 @@ class AdminReportModel {
     DateTime? createdAt,
     String? storyStatus,
     String? storyAuthor,
+    String? moderationAuthorName,
     bool? isStoryAnonymous,
     DateTime? storyDeletedAt,
     bool clearStoryDeletedAt = false,
@@ -163,9 +166,13 @@ class AdminReportModel {
       createdAt: createdAt ?? this.createdAt,
       storyStatus: storyStatus ?? this.storyStatus,
       storyAuthor: storyAuthor ?? this.storyAuthor,
+      moderationAuthorName: moderationAuthorName ?? this.moderationAuthorName,
       isStoryAnonymous: isStoryAnonymous ?? this.isStoryAnonymous,
-      storyDeletedAt: clearStoryDeletedAt ? null : (storyDeletedAt ?? this.storyDeletedAt),
-      storyDeletedByCurator: storyDeletedByCurator ?? this.storyDeletedByCurator,
+      storyDeletedAt: clearStoryDeletedAt
+          ? null
+          : (storyDeletedAt ?? this.storyDeletedAt),
+      storyDeletedByCurator:
+          storyDeletedByCurator ?? this.storyDeletedByCurator,
     );
   }
 }
@@ -193,7 +200,10 @@ class AdminAuthorModel {
   bool get isSuperAdmin => role == 'admin';
   bool get isCurator => role == 'curator';
 
-  factory AdminAuthorModel.fromMap(Map<String, dynamic> map, {int storiesCount = 0}) {
+  factory AdminAuthorModel.fromMap(
+    Map<String, dynamic> map, {
+    int storiesCount = 0,
+  }) {
     return AdminAuthorModel(
       id: map['id'] as String,
       penName: map['pen_name'] as String? ?? 'Anonymous Scribe',
@@ -259,7 +269,9 @@ class CuratorAuditLogModel {
     }
 
     return CuratorAuditLogModel(
-      id: map['id'] as String? ?? 'log-${DateTime.now().millisecondsSinceEpoch}',
+      id:
+          map['id'] as String? ??
+          'log-${DateTime.now().millisecondsSinceEpoch}',
       curatorId: map['curator_id'] as String? ?? '',
       curatorName: cName,
       action: map['action'] as String? ?? 'unknown',

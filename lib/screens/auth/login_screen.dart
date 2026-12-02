@@ -16,11 +16,13 @@ import '../main_shell_screen.dart';
 class LoginScreen extends ConsumerStatefulWidget {
   final int initialTab;
   final bool isEmbedded;
+  final bool isPasswordRecovery;
 
   const LoginScreen({
     super.key,
     this.initialTab = 0,
     this.isEmbedded = false,
+    this.isPasswordRecovery = false,
   });
 
   @override
@@ -50,6 +52,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     _tabIndex = widget.initialTab;
+    if (widget.isPasswordRecovery) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showSetNewPasswordDialog();
+      });
+    }
   }
 
   @override
@@ -100,6 +107,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ref.invalidate(currentUserProfileProvider);
       ref.invalidate(bookmarkedStoriesProvider);
       ref.invalidate(feedStoriesProvider);
+      ref.invalidate(exploreStoriesProvider);
       ref.invalidate(myPublishedStoriesProvider);
       ref.invalidate(myDraftStoriesProvider);
 
@@ -181,7 +189,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     try {
       final authRepo = ref.read(authRepositoryProvider);
-      final response = await authRepo.signUp(email: email, password: password);
+      final response = await authRepo.signUp(
+        email: email,
+        password: password,
+        penName: name,
+      );
 
       if (response.session != null || authRepo.isAuthenticated) {
         try {
@@ -191,6 +203,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ref.invalidate(currentUserProfileProvider);
       ref.invalidate(bookmarkedStoriesProvider);
       ref.invalidate(feedStoriesProvider);
+      ref.invalidate(exploreStoriesProvider);
       ref.invalidate(myPublishedStoriesProvider);
       ref.invalidate(myDraftStoriesProvider);
 
@@ -539,13 +552,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final authState = next.value;
       if (authState != null) {
         if (authState.event == AuthChangeEvent.passwordRecovery) {
-          _showSetNewPasswordDialog();
           return;
         }
         if (authState.session != null) {
           ref.invalidate(currentUserProfileProvider);
       ref.invalidate(bookmarkedStoriesProvider);
       ref.invalidate(feedStoriesProvider);
+      ref.invalidate(exploreStoriesProvider);
       ref.invalidate(myPublishedStoriesProvider);
       ref.invalidate(myDraftStoriesProvider);
           if (mounted && !widget.isEmbedded) {
@@ -575,7 +588,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       icon: Icon(Icons.arrow_back, color: AppColors.textPrimaryColor(context)),
                       onPressed: () => Navigator.of(context).pop(),
                     )
-                  : null,
+                  : IconButton(
+                      icon: Icon(Icons.close, color: AppColors.textPrimaryColor(context)),
+                      tooltip: 'Close and Enter Sanctuary',
+                      onPressed: () {
+                        Navigator.of(context).pushReplacement(
+                          MaterialPageRoute(builder: (_) => const MainShellScreen()),
+                        );
+                      },
+                    ),
             ),
       body: WrittleAmbientBackground(
         variant: AmbientVariant.auth,

@@ -19,7 +19,8 @@ final isAuthenticatedProvider = Provider<bool>((ref) {
   final session = authState.value?.session;
   if (session != null) return true;
   final authRepo = ref.watch(authRepositoryProvider);
-  return authRepo.isAuthenticated;
+  if (authRepo.isAuthenticated) return true;
+  return authRepo.cachedUserId != null;
 });
 
 /// Reactive provider that emits current authenticated user ID, or null if guest.
@@ -28,7 +29,9 @@ final currentUserIdProvider = Provider<String?>((ref) {
   final session = authState.value?.session;
   if (session?.user.id != null) return session!.user.id;
   final authRepo = ref.watch(authRepositoryProvider);
-  return authRepo.currentUser?.id;
+  final liveId = authRepo.currentUser?.id;
+  if (liveId != null) return liveId;
+  return authRepo.cachedUserId;
 });
 
 final currentUserProfileProvider = FutureProvider<UserProfileModel?>((ref) async {
@@ -41,14 +44,14 @@ final currentUserProfileProvider = FutureProvider<UserProfileModel?>((ref) async
 final myPublishedStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
   ref.watch(currentUserIdProvider);
   final authRepo = ref.read(authRepositoryProvider);
-  if (!authRepo.isAuthenticated) return [];
+  if (!authRepo.isAuthenticated && authRepo.cachedUserId == null) return [];
   return authRepo.getMyStories(draftsOnly: false);
 });
 
 final myDraftStoriesProvider = FutureProvider<List<StoryModel>>((ref) async {
   ref.watch(currentUserIdProvider);
   final authRepo = ref.read(authRepositoryProvider);
-  if (!authRepo.isAuthenticated) return [];
+  if (!authRepo.isAuthenticated && authRepo.cachedUserId == null) return [];
   return authRepo.getMyStories(draftsOnly: true);
 });
 

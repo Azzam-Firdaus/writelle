@@ -3,7 +3,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 
 /// Reassuring toggle banner for selecting between Anonymous and Pen Name mode.
-/// Ref: docs/BUSINESS_AND_SYSTEM_DESIGN.md (BR-002, BR-003) and docs/UI_UX_DESIGN.md
+/// Ref: docs/design/BUSINESS_AND_SYSTEM_DESIGN.md (BR-002, BR-003) and docs/design/UI_UX_DESIGN.md
 class AnonymityToggle extends StatelessWidget {
   final bool isAnonymous;
   final String penName;

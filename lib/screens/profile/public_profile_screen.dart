@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/widgets/empty_state_widget.dart';
 import '../../core/widgets/story_card.dart';
 import '../../core/widgets/writtle_auth_guard.dart';
-import '../../core/widgets/writtle_avatar.dart';
 import '../../models/story_model.dart';
 import '../../models/user_profile_model.dart';
 import '../../providers/auth_provider.dart';
@@ -15,15 +15,21 @@ import '../../repositories/block_repository.dart';
 import '../../repositories/follow_repository.dart';
 import '../reader/story_reader_screen.dart';
 import 'follow_list_screen.dart';
+import 'widgets/profile_header_card.dart';
+import 'widgets/profile_follow_button.dart';
 
-final authorStoriesProvider =
-    FutureProvider.family<List<StoryModel>, String>((ref, authorId) async {
+final authorStoriesProvider = FutureProvider.family<List<StoryModel>, String>((
+  ref,
+  authorId,
+) async {
   final storyRepo = ref.watch(storyRepositoryProvider);
   return await storyRepo.getStoriesByAuthor(authorId);
 });
 
-final authorProfileProvider =
-    FutureProvider.family<UserProfileModel?, String>((ref, authorId) async {
+final authorProfileProvider = FutureProvider.family<UserProfileModel?, String>((
+  ref,
+  authorId,
+) async {
   final authRepo = ref.watch(authRepositoryProvider);
   return await authRepo.getProfileById(authorId);
 });
@@ -40,7 +46,8 @@ class PublicProfileScreen extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<PublicProfileScreen> createState() => _PublicProfileScreenState();
+  ConsumerState<PublicProfileScreen> createState() =>
+      _PublicProfileScreenState();
 }
 
 class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
@@ -69,7 +76,9 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
       final currentUserId = client.auth.currentUser?.id;
 
       _realtimeChannel = client
-          .channel('public:public_profile_${widget.authorId}_${DateTime.now().millisecondsSinceEpoch}')
+          .channel(
+            'public:public_profile_${widget.authorId}_${DateTime.now().millisecondsSinceEpoch}',
+          )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
@@ -108,7 +117,10 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
     } catch (_) {}
   }
 
-  Future<void> _handleToggleFollow(bool isCurrentlyFollowing, String? currentUserId) async {
+  Future<void> _handleToggleFollow(
+    bool isCurrentlyFollowing,
+    String? currentUserId,
+  ) async {
     if (currentUserId == null) {
       WrittleAuthGuard.showAuthPrompt(
         context,
@@ -162,21 +174,42 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
     final profileAsync = ref.watch(authorProfileProvider(widget.authorId));
     final storiesAsync = ref.watch(authorStoriesProvider(widget.authorId));
     final statsAsync = ref.watch(userFollowStatsProvider(widget.authorId));
-    final isFollowingAsync = ref.watch(isFollowingTargetProvider(widget.authorId));
+    final isFollowingAsync = ref.watch(
+      isFollowingTargetProvider(widget.authorId),
+    );
 
     final penName = profileAsync.value?.penName.isNotEmpty == true
         ? profileAsync.value!.penName
         : widget.initialPenName;
-    final username = penName.toLowerCase().replaceAll(RegExp(r'\s+'), '');
-    final bio = profileAsync.value?.bio?.isNotEmpty == true
-        ? profileAsync.value!.bio!
-        : 'A contemplative wanderer who shares thoughts with the quiet world.';
-
     final isFollowing = isFollowingAsync.value ?? false;
     final isBlockedAsync = ref.watch(isAuthorBlockedProvider(widget.authorId));
     final isBlocked = isBlockedAsync.value ?? false;
-    final followStats = statsAsync.value ?? const FollowStats(followers: 0, following: 0);
+    final followStats =
+        statsAsync.value ?? const FollowStats(followers: 0, following: 0);
     final publishedStories = storiesAsync.value ?? [];
+    final profileAction = isMe
+        ? Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceWarm,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: AppColors.borderLight),
+            ),
+            child: Text(
+              'Your Sanctuary Profile',
+              style: AppTypography.captionMeta.copyWith(
+                color: AppColors.accentPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          )
+        : ProfileFollowButton(
+            isFollowing: isFollowing,
+            isLoading: _isToggling,
+            onPressed: () => _handleToggleFollow(isFollowing, currentUserId),
+          );
 
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
@@ -184,31 +217,38 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
         backgroundColor: AppColors.backgroundLight,
         elevation: 0,
         scrolledUnderElevation: 0,
-        title: Text(
-          penName,
-          style: AppTypography.pageHeader,
-        ),
+        title: Text(penName, style: AppTypography.pageHeader),
         actions: [
           if (!isMe)
             PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert, color: AppColors.espresso),
+              icon: Icon(
+                Icons.more_vert,
+                color: AppColors.textPrimaryColor(context),
+              ),
               onSelected: (val) async {
                 if (val == 'block') {
                   final confirm = await showDialog<bool>(
                     context: context,
                     builder: (ctx) => AlertDialog(
-                      backgroundColor: AppColors.surfaceLight,
-                      title: Text(isBlocked ? 'Unblock Author' : 'Block Author'),
+                      backgroundColor: AppColors.surface(ctx),
+                      title: Text(
+                        isBlocked ? 'Unblock Author' : 'Block Author',
+                      ),
                       content: Text(
                         isBlocked
                             ? 'Allow tales from $penName to appear in your sanctuary feed again?'
                             : 'Block $penName? Their scrolls and words will be concealed from your sanctuary feed.',
                       ),
                       actions: [
-                        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(false),
+                          child: const Text('Cancel'),
+                        ),
                         ElevatedButton(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: isBlocked ? AppColors.accentPrimary : AppColors.error,
+                            backgroundColor: isBlocked
+                                ? AppColors.accentPrimary
+                                : AppColors.error,
                             foregroundColor: Colors.white,
                           ),
                           onPressed: () => Navigator.of(ctx).pop(true),
@@ -227,11 +267,16 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                     ref.invalidate(isAuthorBlockedProvider(widget.authorId));
                     ref.invalidate(blockedAuthorsProvider);
                     ref.invalidate(feedStoriesProvider);
+                    ref.invalidate(exploreStoriesProvider);
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           backgroundColor: AppColors.burntSienna,
-                          content: Text(isBlocked ? '$penName has been unblocked.' : '$penName has been blocked.'),
+                          content: Text(
+                            isBlocked
+                                ? '$penName has been unblocked.'
+                                : '$penName has been blocked.',
+                          ),
                         ),
                       );
                     }
@@ -244,15 +289,21 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                   child: Row(
                     children: [
                       Icon(
-                        isBlocked ? Icons.check_circle_outline : Icons.block_outlined,
+                        isBlocked
+                            ? Icons.check_circle_outline
+                            : Icons.block_outlined,
                         size: 18,
-                        color: isBlocked ? AppColors.accentPrimary : AppColors.error,
+                        color: isBlocked
+                            ? AppColors.accentPrimary
+                            : AppColors.error,
                       ),
                       const SizedBox(width: 8),
                       Text(
                         isBlocked ? 'Unblock Author' : 'Block Author',
                         style: TextStyle(
-                          color: isBlocked ? AppColors.accentPrimary : AppColors.error,
+                          color: isBlocked
+                              ? AppColors.accentPrimary
+                              : AppColors.error,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -265,7 +316,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
       ),
       body: RefreshIndicator(
         color: AppColors.accentPrimary,
-        backgroundColor: AppColors.surfaceLight,
+        backgroundColor: AppColors.surface(context),
         onRefresh: () async {
           ref.invalidate(authorProfileProvider(widget.authorId));
           ref.invalidate(authorStoriesProvider(widget.authorId));
@@ -279,11 +330,16 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
             if (isBlocked) ...[
               Container(
                 margin: const EdgeInsets.only(bottom: 14),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.error.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                  border: Border.all(
+                    color: AppColors.error.withValues(alpha: 0.3),
+                  ),
                 ),
                 child: const Row(
                   children: [
@@ -292,7 +348,11 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                     Expanded(
                       child: Text(
                         'You have blocked this author. Their scrolls are concealed from your sanctuary feed.',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.error, height: 1.35),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.error,
+                          height: 1.35,
+                        ),
                       ),
                     ),
                   ],
@@ -301,160 +361,23 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
             ],
             const SizedBox(height: 8),
 
-            // Large Avatar
-            Center(
-              child: WrittleAvatar(
-                avatarUrl: profileAsync.value?.avatarUrl,
-                radius: 42,
-                fallbackInitial: penName.isNotEmpty ? penName[0] : 'W',
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Pen Name
-            Text(
-              penName,
-              style: AppTypography.storyHeading.copyWith(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 2),
-
-            // Username handle
-            Text(
-              '@$username',
-              style: AppTypography.captionMeta.copyWith(
-                fontSize: 13,
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 10),
-
-            // Bio
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              child: Text(
-                bio,
-                style: AppTypography.uiBody.copyWith(
-                  fontSize: 13.5,
-                  color: AppColors.textSecondary,
-                  height: 1.45,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(height: 18),
-
-            // Follow / Unfollow / Self Action Button
-            Center(
-              child: isMe
-                  ? Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceWarm,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.borderLight),
-                      ),
-                      child: Text(
-                        'Your Sanctuary Profile',
-                        style: AppTypography.captionMeta.copyWith(
-                          color: AppColors.accentPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    )
-                  : SizedBox(
-                      width: 160,
-                      child: ElevatedButton.icon(
-                        icon: _isToggling
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Icon(
-                                isFollowing ? Icons.check : Icons.person_add_outlined,
-                                size: 16,
-                              ),
-                        label: Text(
-                          isFollowing ? 'Following' : 'Follow',
-                          style: AppTypography.buttonText.copyWith(
-                            fontSize: 13,
-                            color: isFollowing ? AppColors.textPrimary : Colors.white,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                              isFollowing ? AppColors.surfaceWarm : AppColors.accentPrimary,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            side: BorderSide(
-                              color: isFollowing ? AppColors.borderLight : Colors.transparent,
-                            ),
-                          ),
-                        ),
-                        onPressed: _isToggling
-                            ? null
-                            : () => _handleToggleFollow(isFollowing, currentUserId),
-                      ),
+            ProfileHeaderCard(
+              profile: profileAsync.value,
+              fallbackPenName: penName,
+              publishedCount: publishedStories.length,
+              followStats: followStats,
+              footerAction: profileAction,
+              onNavigateToFollowList: (initialIndex) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => FollowListScreen(
+                      userId: widget.authorId,
+                      penName: penName,
+                      initialIndex: initialIndex,
                     ),
-            ),
-            const SizedBox(height: 20),
-
-            // 3 Real-time Stats Counters
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceLight,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.borderLight),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _buildStatItem('${publishedStories.length}', 'Writings'),
-                  Container(height: 28, width: 1, color: AppColors.borderLight),
-                  _buildStatItem(
-                    '${followStats.followers}',
-                    'Readers',
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => FollowListScreen(
-                            userId: widget.authorId,
-                            penName: penName,
-                            initialIndex: 0,
-                          ),
-                        ),
-                      );
-                    },
                   ),
-                  Container(height: 28, width: 1, color: AppColors.borderLight),
-                  _buildStatItem(
-                    '${followStats.following}',
-                    'Following',
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => FollowListScreen(
-                            userId: widget.authorId,
-                            penName: penName,
-                            initialIndex: 1,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
+                );
+              },
             ),
             const SizedBox(height: 24),
 
@@ -475,12 +398,13 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
               loading: () => const Center(
                 child: Padding(
                   padding: EdgeInsets.all(24.0),
-                  child: CircularProgressIndicator(color: AppColors.accentPrimary),
+                  child: CircularProgressIndicator(
+                    color: AppColors.accentPrimary,
+                  ),
                 ),
               ),
-              error: (err, _) => Center(
-                child: Text('Unable to load writings: $err'),
-              ),
+              error: (err, _) =>
+                  Center(child: Text('Unable to load writings: $err')),
               data: (stories) {
                 if (stories.isEmpty) {
                   return const EmptyStateWidget(
@@ -499,26 +423,53 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                     final story = stories[index];
                     return StoryCard(
                       story: story,
-                      onTap: () {
-                        Navigator.of(context).push(
+                      onTap: () async {
+                        await Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => StoryReaderScreen(story: story),
+                          ),
+                        );
+                        if (context.mounted) {
+                          ref.invalidate(
+                            authorStoriesProvider(widget.authorId),
+                          );
+                          ref.invalidate(feedStoriesProvider);
+                          ref.invalidate(exploreStoriesProvider);
+                        }
+                      },
+                      onCommentTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => StoryReaderScreen(
+                              story: story,
+                              openCommentsOnEnter: true,
+                            ),
                           ),
                         );
                       },
                       onLikeTap: () async {
                         try {
-                          await ref.read(storyRepositoryProvider).toggleLike(story.id);
-                          ref.invalidate(authorStoriesProvider(widget.authorId));
+                          await ref
+                              .read(storyRepositoryProvider)
+                              .toggleLike(story.id);
+                          ref.invalidate(
+                            authorStoriesProvider(widget.authorId),
+                          );
                           ref.invalidate(feedStoriesProvider);
+                          ref.invalidate(exploreStoriesProvider);
                           ref.invalidate(myPublishedStoriesProvider);
                         } catch (_) {}
                       },
                       onBookmarkToggle: () async {
                         try {
-                          await ref.read(storyRepositoryProvider).toggleBookmark(story.id);
-                          ref.invalidate(authorStoriesProvider(widget.authorId));
+                          await ref
+                              .read(storyRepositoryProvider)
+                              .toggleBookmark(story.id);
+                          ref.invalidate(
+                            authorStoriesProvider(widget.authorId),
+                          );
                           ref.invalidate(bookmarkedStoriesProvider);
+                          ref.invalidate(exploreStoriesProvider);
                         } catch (_) {}
                       },
                     );
@@ -531,40 +482,5 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
         ),
       ),
     );
-  }
-
-  Widget _buildStatItem(String count, String label, {VoidCallback? onTap}) {
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          count,
-          style: AppTypography.uiHeadline.copyWith(
-            fontWeight: FontWeight.bold,
-            fontSize: 17,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: AppTypography.captionMeta.copyWith(
-            color: AppColors.textSecondary,
-            fontSize: 12,
-          ),
-        ),
-      ],
-    );
-
-    if (onTap != null) {
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: content,
-        ),
-      );
-    }
-    return content;
   }
 }
