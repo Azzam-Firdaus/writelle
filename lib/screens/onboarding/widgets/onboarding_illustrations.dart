@@ -199,7 +199,7 @@ class SanctuaryBookIllustration extends StatelessWidget {
                   const SizedBox(width: 4),
                   const Text(
                     'SANCTUARY',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 8.5,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.1,
@@ -282,7 +282,7 @@ class ScribeQuillIllustration extends StatelessWidget {
                         ),
                         child: const Text(
                           'SCRIBE',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 7.5,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.8,
@@ -303,9 +303,9 @@ class ScribeQuillIllustration extends StatelessWidget {
                   const Spacer(),
                   const Align(
                     alignment: Alignment.bottomRight,
-                    child: const Text(
+                    child: Text(
                       '— Anonymous',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontStyle: FontStyle.italic,
                         fontSize: 9.5,
                         color: AppColors.mutedCocoa,
@@ -411,7 +411,7 @@ class KeepsakeRibbonIllustration extends StatelessWidget {
                 const SizedBox(height: 10),
                 const Text(
                   'KEEPSAKES',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 9,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1.2,
@@ -433,15 +433,15 @@ class KeepsakeRibbonIllustration extends StatelessWidget {
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.cloud_done_rounded,
                           size: 11,
                           color: AppColors.mutedCocoa,
                         ),
                         SizedBox(width: 4),
-                        const Text(
+                        Text(
                           'Offline Haven',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 9,
                             fontWeight: FontWeight.w500,
                             color: AppColors.mutedCocoa,

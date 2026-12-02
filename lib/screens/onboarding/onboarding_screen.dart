@@ -366,7 +366,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               TextSpan(text: 'Already have an account? '),
                               TextSpan(
                                 text: 'Sign in',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.burntSienna,
                                 ),
