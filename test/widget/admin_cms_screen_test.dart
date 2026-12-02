@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:writtle/models/admin_models.dart';
+import 'package:writtle/models/user_profile_model.dart';
+import 'package:writtle/providers/auth_provider.dart';
+import 'package:writtle/repositories/admin_repository.dart';
 import 'package:writtle/screens/admin/admin_cms_screen.dart';
 import 'package:writtle/screens/reader/story_reader_screen.dart';
 
@@ -128,15 +132,22 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: AdminCmsScreen(),
+    Future<void> pumpAdminCms() async {
+      // Reset the subtree so each metric card starts from a freshly mounted
+      // Pulse tab (the TabBar auto-scrolls when a chamber is opened).
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: AdminCmsScreen(),
+          ),
         ),
-      ),
-    );
+      );
+      await tester.pumpAndSettle();
+    }
 
-    await tester.pumpAndSettle();
+    await pumpAdminCms();
 
     // 1. Tap 'Realms of Thought' card in Pulse tab
     await tester.tap(find.text('Realms of Thought'));
@@ -145,21 +156,16 @@ void main() {
     // Should be in Realms tab now
     expect(find.text('Forge Realm'), findsOneWidget);
 
-    // 2. Return to Pulse tab
-    await tester.tap(find.text('Pulse'));
-    await tester.pumpAndSettle();
-
-    // 3. Tap 'Flagged Reports' card
+    // 2. Fresh mount, then tap 'Flagged Reports'
+    await pumpAdminCms();
     await tester.tap(find.text('Flagged Reports'));
     await tester.pumpAndSettle();
 
     // Should be in Moderation tab
     expect(find.text('Pending'), findsOneWidget);
 
-    // 4. Return to Pulse tab and tap 'Veiled Scrolls'
-    await tester.tap(find.text('Pulse'));
-    await tester.pumpAndSettle();
-
+    // 3. Fresh mount, then tap 'Veiled Scrolls'
+    await pumpAdminCms();
     await tester.tap(find.text('Veiled Scrolls'));
     await tester.pumpAndSettle();
 
@@ -233,8 +239,8 @@ void main() {
     await tester.tap(find.text('Moderation'));
     await tester.pumpAndSettle();
 
-    // 2. Check Trash Chamber shortcut button in Moderation header
-    expect(find.textContaining('Trash Chamber'), findsOneWidget);
+    // 2. Verify Trash Chamber shortcut button is removed from Moderation header
+    expect(find.textContaining('Trash Chamber'), findsNothing);
 
     // 3. Find Read Tale button in Moderation card and tap it
     expect(find.widgetWithText(OutlinedButton, 'Read Tale'), findsWidgets);
@@ -274,4 +280,99 @@ void main() {
     expect(find.text('Restore to Sanctuary'), findsWidgets);
     expect(find.text('Purge Forever'), findsWidgets);
   });
+
+  group('retention purge gate (F4-C2)', () {
+    UserProfileModel profileWithRole(String role) => UserProfileModel(
+          id: 'profile-$role',
+          penName: 'Gate Tester',
+          role: role,
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        );
+
+    void useWideViewport(WidgetTester tester) {
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+    }
+
+    testWidgets('curator loads the CMS without triggering the global purge', (tester) async {
+      useWideViewport(tester);
+      var rpcCalls = 0;
+      final repo = _RecordingAdminRepository(purgeRpc: () async {
+        rpcCalls++;
+        return {'success': true, 'purged_count': 0};
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            adminRepositoryProvider.overrideWithValue(repo),
+            currentUserProfileProvider.overrideWith((ref) async => profileWithRole('curator')),
+          ],
+          child: const MaterialApp(home: AdminCmsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Curator keeps the full CMS experience.
+      expect(find.text("Curator's Chamber"), findsOneWidget);
+      expect(find.text('Pulse'), findsOneWidget);
+      expect(find.text('Moderation'), findsOneWidget);
+
+      // ... but never triggers the platform-wide purge.
+      expect(repo.purgeRequests, 0);
+      expect(rpcCalls, 0);
+    });
+
+    testWidgets('admin triggers at most one purge per cooldown window', (tester) async {
+      useWideViewport(tester);
+      var rpcCalls = 0;
+      final repo = _RecordingAdminRepository(purgeRpc: () async {
+        rpcCalls++;
+        return {'success': true, 'purged_count': 1};
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            adminRepositoryProvider.overrideWithValue(repo),
+            currentUserProfileProvider.overrideWith((ref) async => profileWithRole('admin')),
+          ],
+          child: const MaterialApp(home: AdminCmsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(repo.purgeRequests, 1, reason: 'initial CMS load requests one purge');
+      expect(rpcCalls, 1);
+
+      // Refresh (the heartbeat path does the same) is still inside the cooldown,
+      // so the repository collapses it instead of issuing another RPC.
+      await tester.tap(find.byTooltip('Refresh All Chambers'));
+      await tester.pumpAndSettle();
+
+      expect(repo.purgeRequests, greaterThan(1));
+      expect(rpcCalls, 1, reason: 'cooldown blocks repeat RPCs');
+      expect(find.text("Curator's Chamber"), findsOneWidget);
+    });
+  });
+}
+
+class _RecordingAdminRepository extends AdminRepository {
+  _RecordingAdminRepository({super.purgeRpc});
+
+  int purgeRequests = 0;
+
+  @override
+  Future<AdminStatsModel> getStats({bool triggerPurge = false}) async {
+    if (triggerPurge) {
+      purgeRequests++;
+      await purgeExpiredDeletedStories();
+    }
+    return const AdminStatsModel();
+  }
 }

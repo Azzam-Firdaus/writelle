@@ -7,7 +7,7 @@ import 'package:writtle/screens/editor/story_editor_screen.dart';
 import 'package:writtle/screens/reader/story_reader_screen.dart';
 
 void main() {
-  testWidgets('StoryReaderScreen renders cover without forcing 16:9 AspectRatio', (tester) async {
+  testWidgets('StoryReaderScreen renders cover with 16:9 AspectRatio and edge-to-edge cover fit', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -41,13 +41,16 @@ void main() {
     // Verify StoryCoverImage is rendered
     expect(find.byType(StoryCoverImage), findsOneWidget);
 
-    // Verify there is NO AspectRatio widget forcing 16:9 on the cover in the reader screen
+    // Verify AspectRatio widget forces 16:9 on the cover in the reader screen
     final coverFinder = find.byType(StoryCoverImage);
     final parentAspectRatio = find.ancestor(of: coverFinder, matching: find.byType(AspectRatio));
-    expect(parentAspectRatio, findsNothing);
+    expect(parentAspectRatio, findsOneWidget);
+
+    final aspectRatioWidget = tester.widget<AspectRatio>(parentAspectRatio);
+    expect(aspectRatioWidget.aspectRatio, closeTo(16 / 9, 0.001));
   });
 
-  testWidgets('StoryEditorScreen displays GAMBAR ASLI (FULL) badge and Crop ke 16:9 button for uncropped covers', (tester) async {
+  testWidgets('StoryEditorScreen displays 16:9 COVER badge, Crop (16:9) button, and Options button in English', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -60,7 +63,7 @@ void main() {
       categoryId: 'cat-essays',
       categoryName: 'Essays',
       categorySlug: 'essays',
-      title: 'Uncropped Tale',
+      title: 'Framed Tale',
       content: 'Prose awaiting framing.',
       isAnonymous: false,
       authorName: 'Scribe',
@@ -78,10 +81,14 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Verify the uncropped original badge is displayed
-    expect(find.text('GAMBAR ASLI (FULL)'), findsOneWidget);
+    // Verify the standard 16:9 cover badge is displayed
+    expect(find.text('16:9 COVER'), findsOneWidget);
 
-    // Verify the option to crop to 16:9 is provided
-    expect(find.text('Crop ke 16:9'), findsOneWidget);
+    // Verify the option to crop / re-crop to 16:9 is provided
+    expect(find.text('Crop (16:9)'), findsOneWidget);
+
+    // Verify the menu button is in English ('Options', not 'Pilihan')
+    expect(find.text('Options'), findsOneWidget);
+    expect(find.text('Pilihan'), findsNothing);
   });
 }

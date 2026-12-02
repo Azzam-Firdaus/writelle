@@ -249,6 +249,25 @@ void main() {
       expect(allStoriesAfterPurge.any((s) => s.id == storyToModerate.id), isFalse);
     });
 
+    test('Privacy Rule: Author private drafts and self-deleted tales are never accessible to admin/curator', () async {
+      final stats = await repo.getStats();
+      final allStories = await repo.getAllStoriesAdmin(statusFilter: 'all');
+      final publishedStories = await repo.getAllStoriesAdmin(statusFilter: 'published');
+      final trashStories = await repo.getAllStoriesAdmin(statusFilter: 'deleted');
+
+      // Admin stats must never expose author drafts
+      expect(stats.draftStories, 0);
+
+      // Admin CMS scrolls must never contain draft stories
+      expect(allStories.any((s) => s.status == 'draft'), isFalse);
+      expect(publishedStories.any((s) => s.status == 'draft'), isFalse);
+
+      // Trash chamber must strictly only contain curator-deleted stories, never author self-deleted stories
+      for (final story in trashStories) {
+        expect(story.deletedByCurator, isTrue);
+      }
+    });
+
     test('Real-time synchronization between Category actions and Dashboard Stats', () async {
       final statsBefore = await repo.getStats();
       final categoriesBefore = await repo.getCategories();

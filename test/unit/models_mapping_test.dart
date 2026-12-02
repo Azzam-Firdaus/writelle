@@ -51,6 +51,24 @@ void main() {
       expect(story.isAnonymous, isFalse);
       expect(story.authorName, equals('NightOwl_42'));
       expect(story.authorAvatarUrl, equals('https://example.com/avatar.jpg'));
+      expect(story.readsFormatted, equals('40 reads'));
+    });
+
+    test('StoryModel readsFormatted formats various view count tiers correctly', () {
+      final s0 = StoryModel(id: '0', categoryId: '1', categoryName: '', categorySlug: '', title: '', content: '', isAnonymous: false, authorName: '', createdAt: DateTime.now(), viewsCount: 0);
+      expect(s0.readsFormatted, equals('0 reads'));
+
+      final s1 = StoryModel(id: '1', categoryId: '1', categoryName: '', categorySlug: '', title: '', content: '', isAnonymous: false, authorName: '', createdAt: DateTime.now(), viewsCount: 1);
+      expect(s1.readsFormatted, equals('1 read'));
+
+      final s42 = StoryModel(id: '42', categoryId: '1', categoryName: '', categorySlug: '', title: '', content: '', isAnonymous: false, authorName: '', createdAt: DateTime.now(), viewsCount: 42);
+      expect(s42.readsFormatted, equals('42 reads'));
+
+      final s1200 = StoryModel(id: '1200', categoryId: '1', categoryName: '', categorySlug: '', title: '', content: '', isAnonymous: false, authorName: '', createdAt: DateTime.now(), viewsCount: 1200);
+      expect(s1200.readsFormatted, equals('1.2k reads'));
+
+      final s10000 = StoryModel(id: '10000', categoryId: '1', categoryName: '', categorySlug: '', title: '', content: '', isAnonymous: false, authorName: '', createdAt: DateTime.now(), viewsCount: 10000);
+      expect(s10000.readsFormatted, equals('10k reads'));
     });
   });
 

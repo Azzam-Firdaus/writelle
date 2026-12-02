@@ -214,6 +214,6 @@ void main() {
     await tester.pumpAndSettle();
 
     // Should return to Home tab (index 0)
-    expect(find.text('SANCTUARY CHRONICLES'), findsOneWidget);
+    expect(find.text('All Tales'), findsOneWidget);
   });
 }

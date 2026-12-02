@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:writtle/repositories/follow_repository.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('FollowRepository In-Memory & Local Cache Tests', () {
     late FollowRepository repo;
 

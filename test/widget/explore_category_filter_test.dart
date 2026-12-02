@@ -30,7 +30,7 @@ void main() {
     expect(find.text('Fiction'), findsWidgets);
   });
 
-  testWidgets('SearchScreen Explore displays category/realm filters under Chronicles', (tester) async {
+  testWidgets('SearchScreen Explore displays compact category dropdown and allows filtering via popup menu', (tester) async {
     tester.view.physicalSize = const Size(1200, 2600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -51,17 +51,29 @@ void main() {
     // Verify Chronicles scope is active
     expect(find.text('Chronicles'), findsOneWidget);
 
-    // Verify Category filter row exists with CategoryChips matching Home
-    expect(find.text('All Tales'), findsOneWidget);
-    expect(find.text('Reflections'), findsWidgets);
+    // Verify Compact Category Dropdown is present with dynamic label
+    expect(find.text('All Categories'), findsOneWidget);
+
+    // Tap on category dropdown to open popup menu
+    await tester.tap(find.text('All Categories'));
+    await tester.pumpAndSettle();
+
+    // Verify popup menu displays categories
     expect(find.text('Romance'), findsWidgets);
 
-    // Tap on Romance category chip
-    await tester.tap(find.text('Romance').first);
+    // Tap Romance category in the popup menu
+    await tester.tap(find.text('Romance').last);
     await tester.pumpAndSettle();
 
-    // Tap back to All Tales
-    await tester.tap(find.text('All Tales'));
+    // Verify popup menu closed and dropdown reflects Romance
+    expect(find.text('Romance'), findsWidgets);
+
+    // Tap close (x) button beside Romance to clear filter back to All Categories
+    expect(find.byIcon(Icons.close), findsWidgets);
+    await tester.tap(find.byIcon(Icons.close).last);
     await tester.pumpAndSettle();
+
+    // Verify reverted to All Categories
+    expect(find.text('All Categories'), findsOneWidget);
   });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:writtle/core/widgets/story_card.dart';
 import 'package:writtle/core/widgets/writtle_action_pills.dart';
+import 'package:writtle/core/widgets/writtle_featured_story.dart';
 import 'package:writtle/models/story_model.dart';
 
 void main() {
@@ -93,5 +94,36 @@ void main() {
     expect(find.byType(StoryCard), findsOneWidget);
     expect(find.text('Reflections'), findsOneWidget);
     expect(find.text('Author Name'), findsOneWidget);
+  });
+
+  testWidgets('WrittleFeaturedStory renders compact like, comment, and bookmark pills without overflow on 360px screens', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: WrittleFeaturedStory(
+              story: testStory.copyWith(coverUrl: null),
+              onTap: () {},
+              onLikeTap: () {},
+              onCommentTap: () {},
+              onBookmarkTap: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.byType(WrittleFeaturedStory), findsOneWidget);
+    expect(find.byType(WrittleLikePill), findsOneWidget);
+    expect(find.byType(WrittleCommentPill), findsOneWidget);
+    expect(find.byType(WrittleBookmarkPill), findsOneWidget);
+    expect(tester.getSize(find.byType(WrittleBookmarkPill)).height, 30);
+    expect(tester.getSize(find.byType(WrittleCommentPill)).height, 30);
+    expect(tester.getSize(find.byType(WrittleLikePill)).height, 30);
   });
 }

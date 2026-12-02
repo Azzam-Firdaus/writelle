@@ -109,5 +109,64 @@ The trees were singing in the dusk.
       expect(shareText, contains('📖 Midnight Musings'));
       expect(shareText, contains('✍️ By Arthur'));
     });
+
+    test('extractEvocativeQuotes extracts multiple unique evocative quotes', () {
+      const content = '''
+## A Solitary Path Through the Pines
+
+> Silence is not the absence of sound, but the presence of stillness.
+
+We walked along the damp autumn path as the twilight gathered.
+
+==The heart remembers what the mind forgets== when evening falls.
+
+> Another quiet truth discovered in the solitude.
+''';
+
+      final quotes = WrittleShareService.extractEvocativeQuotes(content);
+
+      expect(quotes.isNotEmpty, isTrue);
+      expect(quotes.length, greaterThanOrEqualTo(2));
+      expect(quotes.any((q) => q.contains('Silence is not the absence of sound')), isTrue);
+      expect(quotes.any((q) => q.contains('The heart remembers what the mind forgets')), isTrue);
+    });
+
+    test('buildImageShareCaption includes title, author, and link without repeating the quote', () {
+      final story = createTestStory(
+        id: 'story-image-share',
+        userId: 'user-777',
+        title: 'Dawn Over the Moors',
+        content: '> A brilliant flash of sunlight broke through the mist.\n\nMore paragraphs.',
+        authorName: 'Clara Oswald',
+        isAnonymous: false,
+      );
+
+      final caption = WrittleShareService.buildImageShareCaption(story: story);
+
+      // Must contain title, author, link
+      expect(caption, contains('📖 Dawn Over the Moors'));
+      expect(caption, contains('✍️ By Clara Oswald'));
+      expect(caption, contains(WrittleShareService.playStoreUrl));
+
+      // Must NOT contain the quote
+      expect(caption, isNot(contains('A brilliant flash of sunlight broke through the mist')));
+    });
+
+    test('buildLinkShareText handles anonymous authors gracefully', () {
+      final story = createTestStory(
+        id: 'story-anon-link',
+        title: 'Hidden Thoughts',
+        content: 'Unspoken words in the night.',
+        authorName: 'Secret',
+        isAnonymous: true,
+      );
+
+      final linkText = WrittleShareService.buildLinkShareText(story: story);
+
+      expect(linkText, contains('📖 Hidden Thoughts'));
+      expect(linkText, contains('✍️ By an anonymous soul'));
+      expect(linkText, isNot(contains('✍️ By Secret')));
+      expect(linkText, contains(WrittleShareService.playStoreUrl));
+    });
   });
 }
