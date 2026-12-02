@@ -1,8 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Internet access for Supabase synchronization and image upload -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Legacy external storage read for Android 12 (API 32) and below. On Android 13+ (API 33+),
-         image_picker leverages the privacy-preserving Android system Photo Picker requiring no storage permissions. -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <application
         android:label="Writelle"
         android:name="${applicationName}"
