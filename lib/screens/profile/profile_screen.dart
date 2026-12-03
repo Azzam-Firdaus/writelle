@@ -20,8 +20,8 @@ import '../editor/story_editor_screen.dart';
 import '../reader/story_reader_screen.dart';
 import 'edit_profile_screen.dart';
 import 'follow_list_screen.dart';
+import 'profile_settings_screen.dart';
 import 'widgets/profile_header_card.dart';
-import 'widgets/profile_settings_sheet.dart';
 import 'widgets/profile_trash_tab.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -298,11 +298,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             ),
             tooltip: 'Settings',
             onPressed: () {
-              ProfileSettingsSheet.show(
+              ProfileSettingsScreen.open(
                 context,
-                ref,
                 profile: profileAsync.value,
-                onOpenEditProfile: _openEditProfile,
               );
             },
           ),
