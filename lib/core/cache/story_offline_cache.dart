@@ -67,6 +67,7 @@ class StoryOfflineCache {
   static void saveStories(List<StoryModel> stories, {bool preserveLocalInteractions = true}) {
     if (stories.isEmpty) return;
 
+    final storiesToPersist = <StoryModel>[];
     for (final story in stories) {
       var toSave = story;
       if (preserveLocalInteractions && _memoryCache.containsKey(story.id)) {
@@ -77,6 +78,7 @@ class StoryOfflineCache {
         );
       }
       _memoryCache[toSave.id] = toSave;
+      storiesToPersist.add(toSave);
       if (!_feedOrder.contains(toSave.id)) {
         _feedOrder.add(toSave.id);
       }
@@ -97,9 +99,11 @@ class StoryOfflineCache {
       }).catchError((_) {});
     }
 
-    // Background disk write
+    // Background disk write. Persist the merged story so locally-toggled
+    // like/bookmark state survives an app restart instead of reverting to the
+    // stale remote snapshot.
     SharedPreferences.getInstance().then((prefs) {
-      for (final story in stories) {
+      for (final story in storiesToPersist) {
         final jsonStr = jsonEncode(story.toMap());
         prefs.setString('$_storyPrefix${story.id}', jsonStr);
       }

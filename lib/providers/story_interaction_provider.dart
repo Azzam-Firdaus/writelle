@@ -4,6 +4,7 @@ import '../core/cache/story_offline_cache.dart';
 import '../core/services/connectivity_service.dart';
 import '../core/services/offline_sync_service.dart';
 import '../models/story_model.dart';
+import '../repositories/story_repository.dart';
 import 'feed_provider.dart';
 
 /// In-memory state tracking optimistic interactions per story.
@@ -41,6 +42,9 @@ class StoryInteractionState {
 
 /// Global story interaction notifier managing instant (0ms) cross-tab state consistency.
 class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionState>> {
+  final Set<String> _likesInFlight = {};
+  final Set<String> _bookmarksInFlight = {};
+
   @override
   Map<String, StoryInteractionState> build() {
     return const {};
@@ -64,6 +68,62 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
     final next = Map<String, StoryInteractionState>.from(state);
     next.remove(storyId);
     state = next;
+  }
+
+  /// Replaces local interaction state with an authoritative server snapshot.
+  ///
+  /// Used after a story is fetched directly (for example from a notification)
+  /// so a stale "not liked" view can never disagree with the real like row.
+  void syncAuthoritativeInteraction(StoryModel story) {
+    final current = state[story.id];
+    final base = current?.cachedStory ?? StoryOfflineCache.getStory(story.id) ?? story;
+    final updatedStory = base.copyWith(
+      isLiked: story.isLiked,
+      likesCount: story.likesCount,
+      isBookmarked: story.isBookmarked,
+    );
+    state = {
+      ...state,
+      story.id: (current ?? const StoryInteractionState()).copyWith(
+        isLiked: story.isLiked,
+        likesCount: story.likesCount,
+        isBookmarked: story.isBookmarked,
+        cachedStory: updatedStory,
+      ),
+    };
+    StoryOfflineCache.saveStories(
+      [updatedStory],
+      preserveLocalInteractions: false,
+    );
+  }
+
+  void _applyServerSnapshot(
+    String storyId,
+    StoryModel fallback,
+    StoryInteractionSnapshot snapshot,
+  ) {
+    final current = state[storyId];
+    final base = current?.cachedStory ??
+        StoryOfflineCache.getStory(storyId) ??
+        fallback;
+    final updatedStory = base.copyWith(
+      isLiked: snapshot.isLiked,
+      likesCount: snapshot.likesCount,
+      isBookmarked: snapshot.isBookmarked,
+    );
+    state = {
+      ...state,
+      storyId: (current ?? const StoryInteractionState()).copyWith(
+        isLiked: snapshot.isLiked,
+        likesCount: snapshot.likesCount,
+        isBookmarked: snapshot.isBookmarked,
+        cachedStory: updatedStory,
+      ),
+    };
+    StoryOfflineCache.saveStories(
+      [updatedStory],
+      preserveLocalInteractions: false,
+    );
   }
 
   /// Realtime update from server when views/reads count changes.
@@ -102,7 +162,12 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
   /// Realtime update from server when a peer user toggles like on a story.
   void notifyRemoteLikeDelta(String storyId, int delta) {
     final current = state[storyId];
-    final currentCount = current?.likesCount ?? StoryOfflineCache.getStory(storyId)?.likesCount ?? 0;
+    final currentCount =
+        current?.likesCount ?? StoryOfflineCache.getStory(storyId)?.likesCount;
+    // Without a known base count, applying +1 would fabricate a wrong total
+    // (e.g. showing "1 like" for a story that already has 50). Feed providers
+    // still apply the delta to their own loaded copies.
+    if (currentCount == null) return;
     final newCount = (currentCount + delta) < 0 ? 0 : (currentCount + delta);
 
     state = {
@@ -120,6 +185,13 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
     final current = state[story.id];
     final currentLiked = current?.isLiked ?? story.isLiked;
     final currentCount = current?.likesCount ?? story.likesCount;
+
+    // Ignore a second concurrent tap for the same story. Letting two writes
+    // race is what creates duplicate likes and drift between the heart icon
+    // and the real row in the database.
+    if (!_likesInFlight.add(story.id)) {
+      return currentLiked;
+    }
 
     final newLiked = !currentLiked;
     final newCount = newLiked
@@ -149,6 +221,7 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
         storyId: story.id,
         desiredLiked: newLiked,
       );
+      _likesInFlight.remove(story.id);
       return newLiked;
     }
 
@@ -156,6 +229,14 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
     try {
       final repo = ref.read(storyRepositoryProvider);
       final serverLiked = await repo.toggleLike(story.id);
+
+      // Trust the database over local arithmetic: refresh the real like state
+      // and count so the counter can never drift after a stale view.
+      final snapshot = await repo.fetchInteractionSnapshot(story.id);
+      if (snapshot != null) {
+        _applyServerSnapshot(story.id, story, snapshot);
+        return snapshot.isLiked;
+      }
 
       // If server returned state differs, silently reconcile
       if (serverLiked != newLiked) {
@@ -179,6 +260,8 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
         desiredLiked: newLiked,
       );
       return newLiked;
+    } finally {
+      _likesInFlight.remove(story.id);
     }
   }
 
@@ -186,6 +269,10 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
   Future<bool> toggleBookmark(StoryModel story, {BuildContext? context}) async {
     final current = state[story.id];
     final currentBookmarked = current?.isBookmarked ?? story.isBookmarked;
+
+    if (!_bookmarksInFlight.add(story.id)) {
+      return currentBookmarked;
+    }
 
     final newBookmarked = !currentBookmarked;
     final optimisticStory = (current?.cachedStory ?? story).copyWith(
@@ -210,6 +297,7 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
         storyId: story.id,
         desiredBookmarked: newBookmarked,
       );
+      _bookmarksInFlight.remove(story.id);
       return newBookmarked;
     }
 
@@ -217,6 +305,12 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
     try {
       final repo = ref.read(storyRepositoryProvider);
       final serverBookmarked = await repo.toggleBookmark(story.id);
+
+      final snapshot = await repo.fetchInteractionSnapshot(story.id);
+      if (snapshot != null) {
+        _applyServerSnapshot(story.id, story, snapshot);
+        return snapshot.isBookmarked;
+      }
 
       // If server returned state differs, silently reconcile
       if (serverBookmarked != newBookmarked) {
@@ -237,6 +331,8 @@ class StoryInteractionNotifier extends Notifier<Map<String, StoryInteractionStat
         desiredBookmarked: newBookmarked,
       );
       return newBookmarked;
+    } finally {
+      _bookmarksInFlight.remove(story.id);
     }
   }
 }

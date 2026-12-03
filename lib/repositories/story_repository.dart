@@ -11,6 +11,19 @@ import '../models/category_model.dart';
 import '../models/story_model.dart';
 import 'admin_repository.dart';
 
+/// Authoritative interaction state for one story and the signed-in reader.
+class StoryInteractionSnapshot {
+  final bool isLiked;
+  final bool isBookmarked;
+  final int likesCount;
+
+  const StoryInteractionSnapshot({
+    required this.isLiked,
+    required this.isBookmarked,
+    required this.likesCount,
+  });
+}
+
 /// Repository for handling all story-related data operations.
 /// Ref: docs/technical/DATABASE_AND_API.md
 class StoryRepository {
@@ -478,8 +491,63 @@ class StoryRepository {
     return result;
   }
 
+  /// Fetches the authoritative like/bookmark state and like count for a story.
+  ///
+  /// Story rows from `public_stories_view` do not carry the reader's personal
+  /// like/bookmark state, so any screen that loads a story directly (for
+  /// example from a notification) must hydrate it from here. Returns `null`
+  /// when the state cannot be read, letting callers fall back to cached state.
+  Future<StoryInteractionSnapshot?> fetchInteractionSnapshot(
+    String storyId,
+  ) async {
+    final client = _supabase;
+    if (client == null) return null;
+    final user = client.auth.currentUser;
+
+    try {
+      final likesRes = await client
+          .from('likes')
+          .select('user_id')
+          .eq('story_id', storyId)
+          .count(CountOption.exact)
+          .timeout(const Duration(seconds: 5));
+      final rows = likesRes.data;
+      final liked = user != null &&
+          rows.any((row) => (row as Map)['user_id'] == user.id);
+
+      var bookmarked = false;
+      if (user != null) {
+        final bookmark = await client
+            .from('bookmarks')
+            .select('id')
+            .eq('story_id', storyId)
+            .eq('user_id', user.id)
+            .limit(1)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 5));
+        bookmarked = bookmark != null;
+      }
+
+      return StoryInteractionSnapshot(
+        isLiked: liked,
+        isBookmarked: bookmarked,
+        likesCount: likesRes.count,
+      );
+    } catch (e) {
+      debugPrint('[StoryRepository.fetchInteractionSnapshot] notice: $e');
+      return null;
+    }
+  }
+
   /// Fetches a single story by ID with instant offline cache fallback.
-  Future<StoryModel?> getStoryById(String storyId) async {
+  ///
+  /// Set [hydrateInteractions] to false for background/realtime refreshes that
+  /// do not need the reader's like/bookmark flags, avoiding two extra queries
+  /// on every story update.
+  Future<StoryModel?> getStoryById(
+    String storyId, {
+    bool hydrateInteractions = true,
+  }) async {
     final cached = StoryOfflineCache.getStory(storyId);
     final client = _supabase;
     if (client == null) return cached;
@@ -493,8 +561,23 @@ class StoryRepository {
           .timeout(const Duration(seconds: 5));
 
       if (res != null) {
-        final story = StoryModel.fromMap(res);
-        StoryOfflineCache.saveStories([story]);
+        final snapshot = hydrateInteractions
+            ? await fetchInteractionSnapshot(storyId)
+            : null;
+        final map = Map<String, dynamic>.from(res);
+        if (snapshot != null) {
+          map['likes_count'] = snapshot.likesCount;
+        }
+        final story = StoryModel.fromMap(
+          map,
+          isLiked: snapshot?.isLiked ?? cached?.isLiked ?? false,
+          isBookmarked:
+              snapshot?.isBookmarked ?? cached?.isBookmarked ?? false,
+        );
+        StoryOfflineCache.saveStories(
+          [story],
+          preserveLocalInteractions: !hydrateInteractions,
+        );
         return story;
       }
     } catch (_) {}
@@ -544,8 +627,22 @@ class StoryRepository {
               storyMap['category_slug'] = 'general';
             }
           }
-          final story = StoryModel.fromMap(storyMap);
-          StoryOfflineCache.saveStories([story]);
+          final snapshot = hydrateInteractions
+              ? await fetchInteractionSnapshot(storyId)
+              : null;
+          if (snapshot != null) {
+            storyMap['likes_count'] = snapshot.likesCount;
+          }
+          final story = StoryModel.fromMap(
+            storyMap,
+            isLiked: snapshot?.isLiked ?? cached?.isLiked ?? false,
+            isBookmarked:
+                snapshot?.isBookmarked ?? cached?.isBookmarked ?? false,
+          );
+          StoryOfflineCache.saveStories(
+            [story],
+            preserveLocalInteractions: !hydrateInteractions,
+          );
           return story;
         }
       } catch (_) {}
@@ -1142,10 +1239,14 @@ class StoryRepository {
       return false;
     } else {
       return awaitWriteOutcome(
-        () => client.from('likes').insert({
-          'story_id': storyId,
-          'user_id': user.id,
-        }),
+        () => client.from('likes').upsert(
+          {
+            'story_id': storyId,
+            'user_id': user.id,
+          },
+          onConflict: 'story_id,user_id',
+          ignoreDuplicates: true,
+        ),
         'StoryRepository.toggleLike',
       );
     }
@@ -1176,10 +1277,14 @@ class StoryRepository {
       return false;
     } else {
       return awaitWriteOutcome(
-        () => client.from('bookmarks').insert({
-          'story_id': storyId,
-          'user_id': user.id,
-        }),
+        () => client.from('bookmarks').upsert(
+          {
+            'story_id': storyId,
+            'user_id': user.id,
+          },
+          onConflict: 'story_id,user_id',
+          ignoreDuplicates: true,
+        ),
         'StoryRepository.toggleBookmark',
       );
     }

@@ -175,7 +175,9 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
                   ref.read(exploreStoriesProvider.notifier).handleRealtimeViewsChange(storyId, newViews);
                 }
 
-                final story = await ref.read(storyRepositoryProvider).getStoryById(storyId);
+                final story = await ref
+                    .read(storyRepositoryProvider)
+                    .getStoryById(storyId, hydrateInteractions: false);
                 if (story != null && mounted) {
                   if (payload.eventType == PostgresChangeEvent.insert) {
                     ref.read(feedStoriesProvider.notifier).handleRealtimeStoryInsert(story);
