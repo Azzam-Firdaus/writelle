@@ -10,6 +10,7 @@ import '../../core/widgets/writtle_avatar.dart';
 import '../../models/story_comment_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../repositories/story_comment_repository.dart';
+import 'widgets/comment_report_dialog.dart';
 
 class StoryCommentsSection extends ConsumerStatefulWidget {
   final String storyId;
@@ -233,154 +234,11 @@ class _StoryCommentsSectionState extends ConsumerState<StoryCommentsSection> {
       return;
     }
 
-    const reasons = [
-      'Spam',
-      'Harassment',
-      'Inappropriate content',
-      'Hate speech',
-      'Other',
-    ];
-    String selectedReason = reasons.first;
-    final detailsController = TextEditingController();
-    bool isSubmitting = false;
-    bool isSubmitted = false;
-    String? dialogError;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) {
-          return AlertDialog(
-            title: Text(isSubmitted ? 'Report received' : 'Report comment'),
-            content: isSubmitted
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.check_circle_outline,
-                        color: AppColors.success,
-                        size: 42,
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'Thank you. The report has been submitted.',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Our moderation team will review this comment. '
-                        'Your identity stays private.',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.textTertiaryColor(context),
-                          height: 1.5,
-                        ),
-                      ),
-                    ],
-                  )
-                : SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (dialogError != null) ...[
-                          Text(
-                            dialogError!,
-                            style: const TextStyle(color: AppColors.error),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                        const Text('Why are you reporting this comment?'),
-                        const SizedBox(height: 8),
-                        DropdownButton<String>(
-                          value: selectedReason,
-                          isExpanded: true,
-                          items: [
-                            for (final reason in reasons)
-                              DropdownMenuItem(
-                                value: reason,
-                                child: Text(reason),
-                              ),
-                          ],
-                          onChanged: isSubmitting
-                              ? null
-                              : (value) {
-                                  if (value != null) {
-                                    setDialogState(
-                                      () => selectedReason = value,
-                                    );
-                                  }
-                                },
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: detailsController,
-                          enabled: !isSubmitting,
-                          maxLines: 2,
-                          maxLength: 500,
-                          decoration: const InputDecoration(
-                            hintText: 'Additional details (optional)...',
-                            counterText: '',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-            actions: [
-              if (isSubmitted)
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Close'),
-                )
-              else ...[
-                TextButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () => Navigator.of(ctx).pop(),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () async {
-                          setDialogState(() {
-                            isSubmitting = true;
-                            dialogError = null;
-                          });
-                          try {
-                            await _repo.reportComment(
-                              comment.id,
-                              selectedReason,
-                              details: detailsController.text.trim(),
-                            );
-                            if (ctx.mounted) {
-                              setDialogState(() => isSubmitted = true);
-                            }
-                          } catch (error) {
-                            if (ctx.mounted) {
-                              setDialogState(() {
-                                isSubmitting = false;
-                                dialogError = _message(error);
-                              });
-                            }
-                          }
-                        },
-                  child: isSubmitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Submit report'),
-                ),
-              ],
-            ],
-          );
-        },
-      ),
+    await CommentReportDialog.show(
+      context,
+      onSubmit: (reason, details) =>
+          _repo.reportComment(comment.id, reason, details: details),
     );
-    detailsController.dispose();
   }
 
   String _message(Object error) =>
