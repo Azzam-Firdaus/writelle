@@ -16,8 +16,10 @@
 --      insert time.
 --   4. Makes `increment_story_views` count only published, non-deleted tales.
 --
--- Deploy the matching app build first: older builds still send `published_at`
--- and `deleted_by_curator`, which the new grants reject.
+-- `published_at` stays insertable/writable for older app builds, but the
+-- trigger above always overrides it, so clients cannot choose the timestamp.
+-- `deleted_by_curator` is revoked; older builds fall back to the RPC or the
+-- reduced update payload, so their delete/restore paths keep working.
 --
 -- Safe to run more than once. Run in the Supabase SQL Editor.
 
@@ -94,11 +96,12 @@ REVOKE INSERT, UPDATE ON TABLE public.stories FROM anon;
 
 REVOKE INSERT, UPDATE ON TABLE public.stories FROM authenticated;
 GRANT INSERT (
-  user_id, category_id, title, content, is_anonymous, cover_url, status
+  user_id, category_id, title, content, is_anonymous, cover_url,
+  status, published_at
 ) ON TABLE public.stories TO authenticated;
 GRANT UPDATE (
   category_id, title, content, is_anonymous, cover_url,
-  status, deleted_at, updated_at
+  status, deleted_at, published_at, updated_at
 ) ON TABLE public.stories TO authenticated;
 
 -- 3. Reporter-controlled report columns -------------------------------------

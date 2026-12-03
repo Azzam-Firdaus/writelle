@@ -1252,11 +1252,12 @@ ON TABLE public.profiles TO authenticated;
 REVOKE INSERT, UPDATE ON TABLE public.stories FROM anon;
 REVOKE INSERT, UPDATE ON TABLE public.stories FROM authenticated;
 GRANT INSERT (
-  user_id, category_id, title, content, is_anonymous, cover_url, status
+  user_id, category_id, title, content, is_anonymous, cover_url,
+  status, published_at
 ) ON TABLE public.stories TO authenticated;
 GRANT UPDATE (
   category_id, title, content, is_anonymous, cover_url,
-  status, deleted_at, updated_at
+  status, deleted_at, published_at, updated_at
 ) ON TABLE public.stories TO authenticated;
 
 -- Report status and timestamps are assigned by the database.
