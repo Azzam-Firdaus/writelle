@@ -668,7 +668,6 @@ class StoryRepository {
       throw Exception('User must be logged in to create stories.');
     }
 
-    final now = DateTime.now().toIso8601String();
     final insertData = <String, dynamic>{
       'user_id': user.id,
       'category_id': categoryId,
@@ -676,7 +675,6 @@ class StoryRepository {
       'content': content.trim(),
       'is_anonymous': isAnonymous,
       'status': isDraft ? 'draft' : 'published',
-      'published_at': isDraft ? null : now,
     };
 
     if (coverUrl != null && coverUrl.trim().isNotEmpty) {
@@ -735,7 +733,7 @@ class StoryRepository {
       authorName: isAnonymous ? 'Anonymous' : 'You',
       authorAvatarUrl: isAnonymous ? null : userAvatarUrl,
       coverUrl: coverUrl,
-      publishedAt: isDraft ? null : DateTime.parse(now),
+      publishedAt: isDraft ? null : DateTime.now(),
       createdAt: DateTime.now(),
     );
   }
@@ -855,30 +853,16 @@ class StoryRepository {
 
     try {
       if (isAdmin) {
-        try {
-          await client.rpc(
-            'soft_delete_story_admin',
-            params: {'target_story_id': storyId},
-          );
-        } catch (_) {
-          var query = client
-              .from('stories')
-              .update({
-                'deleted_at': DateTime.now().toUtc().toIso8601String(),
-                'deleted_by_curator': true,
-                'status': 'archived',
-                'updated_at': DateTime.now().toUtc().toIso8601String(),
-              })
-              .eq('id', storyId);
-          await query;
-        }
+        await client.rpc(
+          'soft_delete_story_admin',
+          params: {'target_story_id': storyId},
+        );
       } else {
         try {
           await client
               .from('stories')
               .update({
                 'deleted_at': DateTime.now().toUtc().toIso8601String(),
-                'deleted_by_curator': false,
                 'status': 'archived',
                 'updated_at': DateTime.now().toUtc().toIso8601String(),
               })
@@ -976,7 +960,6 @@ class StoryRepository {
           .from('stories')
           .update({
             'deleted_at': null,
-            'deleted_by_curator': false,
             'status': 'draft',
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           })
@@ -1098,7 +1081,6 @@ class StoryRepository {
       'is_anonymous': isAnonymous,
       'status': isDraft ? 'draft' : 'published',
       if (coverUrl != null && coverUrl.isNotEmpty) 'cover_url': coverUrl,
-      if (!isDraft) 'published_at': DateTime.now().toIso8601String(),
       'updated_at': DateTime.now().toIso8601String(),
     };
 
@@ -1169,22 +1151,8 @@ class StoryRepository {
             .rpc('increment_story_views', params: {'story_id': storyId})
             .timeout(const Duration(seconds: 4));
       } catch (_) {
-        try {
-          final res = await client
-              .from('stories')
-              .select('views_count')
-              .eq('id', storyId)
-              .maybeSingle()
-              .timeout(const Duration(seconds: 4));
-          if (res != null) {
-            final current = (res['views_count'] as num?)?.toInt() ?? 0;
-            await client
-                .from('stories')
-                .update({'views_count': current + 1})
-                .eq('id', storyId)
-                .timeout(const Duration(seconds: 4));
-          }
-        } catch (_) {}
+        // The counter is server-owned; a failed RPC must not be replaced by a
+        // direct column update (views_count is no longer client-writable).
       }
     }
 
