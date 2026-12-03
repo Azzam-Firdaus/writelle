@@ -11,6 +11,16 @@ class UserNotificationModel {
   final bool isRead;
   final DateTime createdAt;
 
+  /// Actor context resolved by the repository. `actorId` comes from the
+  /// notification row, while the name/avatar and comment preview are joined
+  /// in so the inbox can render a rich, Instagram-style preview.
+  final String? actorId;
+  final String? actorName;
+  final String? actorAvatarUrl;
+  final String? storyTitle;
+  final String? storyCoverUrl;
+  final String? commentPreview;
+
   const UserNotificationModel({
     required this.id,
     required this.type,
@@ -21,6 +31,12 @@ class UserNotificationModel {
     this.targetType,
     required this.isRead,
     required this.createdAt,
+    this.actorId,
+    this.actorName,
+    this.actorAvatarUrl,
+    this.storyTitle,
+    this.storyCoverUrl,
+    this.commentPreview,
   });
 
   factory UserNotificationModel.fromMap(Map<String, dynamic> map) =>
@@ -36,7 +52,34 @@ class UserNotificationModel {
         createdAt:
             DateTime.tryParse(map['created_at'] as String? ?? '') ??
             DateTime.now(),
+        actorId: map['actor_id'] as String?,
       );
+
+  UserNotificationModel copyWith({
+    String? actorName,
+    String? actorAvatarUrl,
+    String? storyTitle,
+    String? storyCoverUrl,
+    String? commentPreview,
+  }) {
+    return UserNotificationModel(
+      id: id,
+      type: type,
+      title: title,
+      body: body,
+      storyId: storyId,
+      commentId: commentId,
+      targetType: targetType,
+      isRead: isRead,
+      createdAt: createdAt,
+      actorId: actorId,
+      actorName: actorName ?? this.actorName,
+      actorAvatarUrl: actorAvatarUrl ?? this.actorAvatarUrl,
+      storyTitle: storyTitle ?? this.storyTitle,
+      storyCoverUrl: storyCoverUrl ?? this.storyCoverUrl,
+      commentPreview: commentPreview ?? this.commentPreview,
+    );
+  }
 
   IconData get icon {
     switch (type) {

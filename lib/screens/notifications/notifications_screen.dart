@@ -6,6 +6,7 @@ import '../../core/theme/app_typography.dart';
 import '../../models/user_notification_model.dart';
 import '../../providers/feed_provider.dart';
 import '../../providers/notification_provider.dart';
+import '../../providers/story_interaction_provider.dart';
 import '../profile/profile_screen.dart';
 import '../reader/story_reader_screen.dart';
 
@@ -46,80 +47,84 @@ class NotificationsScreen extends ConsumerWidget {
           ),
         ),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Recent activity',
-                            style: AppTypography.storyHeading.copyWith(
-                              fontSize: 21,
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Recent activity',
+                              style: AppTypography.storyHeading.copyWith(
+                                fontSize: 21,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            'Updates about your stories and profile.',
-                            style: AppTypography.captionMeta.copyWith(
-                              fontSize: 13,
+                            const SizedBox(height: 3),
+                            Text(
+                              'Updates about your stories and profile.',
+                              style: AppTypography.captionMeta.copyWith(
+                                fontSize: 13,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    if (unread > 0) _UnreadCount(count: unread),
-                  ],
+                      if (unread > 0) _UnreadCount(count: unread),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          Expanded(
-            child: notifications.when(
-              loading: () => const _NotificationsLoading(),
-              error: (_, _) => _NotificationsError(
-                onRetry: () {
-                  ref.invalidate(notificationsProvider);
-                  ref.invalidate(unreadNotificationsCountProvider);
-                },
-              ),
-              data: (items) => items.isEmpty
-                  ? _NotificationsEmpty(
-                      onRefresh: () async {
-                        ref.invalidate(notificationsProvider);
-                        await ref.read(notificationsProvider.future);
-                      },
-                    )
-                  : RefreshIndicator(
-                      color: AppColors.accentPrimary,
-                      onRefresh: () async {
-                        ref.invalidate(notificationsProvider);
-                        await ref.read(notificationsProvider.future);
-                        ref.invalidate(unreadNotificationsCountProvider);
-                      },
-                      child: ListView.separated(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-                        itemCount: items.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, index) => Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 720),
-                            child: _NotificationTile(item: items[index]),
+            Expanded(
+              child: notifications.when(
+                loading: () => const _NotificationsLoading(),
+                error: (_, _) => _NotificationsError(
+                  onRetry: () {
+                    ref.invalidate(notificationsProvider);
+                    ref.invalidate(unreadNotificationsCountProvider);
+                  },
+                ),
+                data: (items) => items.isEmpty
+                    ? _NotificationsEmpty(
+                        onRefresh: () async {
+                          ref.invalidate(notificationsProvider);
+                          await ref.read(notificationsProvider.future);
+                        },
+                      )
+                    : RefreshIndicator(
+                        color: AppColors.accentPrimary,
+                        onRefresh: () async {
+                          ref.invalidate(notificationsProvider);
+                          await ref.read(notificationsProvider.future);
+                          ref.invalidate(unreadNotificationsCountProvider);
+                        },
+                        child: ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                          itemCount: items.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, index) => Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 720),
+                              child: _NotificationTile(item: items[index]),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -340,9 +345,20 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
           );
           return;
         }
+        // The story was fetched straight from the database, so its personal
+        // like/bookmark flags are authoritative. Seed the shared interaction
+        // state with them so the reader cannot show a stale, un-liked heart.
+        ref
+            .read(storyInteractionProvider.notifier)
+            .syncAuthoritativeInteraction(story);
+        // A comment notification opens the story with the discussion sheet
+        // already visible and the specific comment highlighted. Like and
+        // report notifications open the story without the comment sheet.
+        final isComment = widget.item.type == 'story_comment';
         destination = StoryReaderScreen(
           story: story,
-          focusCommentId: widget.item.commentId,
+          focusCommentId: isComment ? widget.item.commentId : null,
+          openCommentsOnEnter: isComment,
         );
       } else if (widget.item.targetType == 'profile') {
         destination = const ProfileScreen();
@@ -394,9 +410,9 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
       case 'story_reported':
         return AppColors.error;
       case 'story_comment':
-        return AppColors.accentPrimary;
-      default:
         return AppColors.deepOlive;
+      default:
+        return AppColors.mutedCocoa;
     }
   }
 
@@ -428,13 +444,35 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
     return '${months[date.month - 1]} ${date.day} · $time';
   }
 
+  String get _actorLabel {
+    final name = widget.item.actorName?.trim();
+    return (name == null || name.isEmpty) ? 'A reader' : name;
+  }
+
+  String? get _storyTitle {
+    final title = widget.item.storyTitle?.trim();
+    if (title != null && title.isNotEmpty) return title;
+    // Comment notifications store the story title in the body. Like and
+    // report bodies are full sentences, so they are not usable as a title.
+    if (widget.item.type == 'story_comment') {
+      final fallback = widget.item.body.trim();
+      return fallback.isEmpty ? null : fallback;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     final accent = _accent;
+    final tileColor = item.isRead
+        ? AppColors.surfaceWarmLight
+        : AppColors.surfaceLight;
+    final coverUrl = item.storyCoverUrl?.trim();
+    final hasCover = coverUrl != null && coverUrl.isNotEmpty;
+
     return Material(
-      color: widget.item.isRead
-          ? AppColors.surfaceWarmLight
-          : AppColors.surfaceLight,
+      color: tileColor,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: AppColors.borderLight.withValues(alpha: .8)),
@@ -444,90 +482,325 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
         borderRadius: BorderRadius.circular(14),
         onTap: _isOpening ? null : _openNotification,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: .10),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: _isOpening
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: accent,
-                        ),
-                      )
-                    : Icon(widget.item.icon, size: 22, color: accent),
+              _NotificationAvatar(
+                item: item,
+                accent: accent,
+                tileColor: tileColor,
+                opening: _isOpening,
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.item.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.uiHeadline.copyWith(
-                              fontWeight: widget.item.isRead
-                                  ? FontWeight.w500
-                                  : FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        if (!widget.item.isRead) ...[
-                          const SizedBox(width: 10),
-                          Semantics(
-                            label: 'Unread',
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              margin: const EdgeInsets.only(top: 6),
-                              decoration: const BoxDecoration(
-                                color: AppColors.burntSienna,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      widget.item.body,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.uiBody.copyWith(
-                        color: AppColors.textSecondary,
-                        height: 1.45,
-                      ),
-                    ),
-                    const SizedBox(height: 9),
-                    Text(
-                      _timestamp(widget.item.createdAt),
-                      style: AppTypography.captionMeta.copyWith(
-                        color: AppColors.textTertiary,
-                        fontSize: 11.5,
-                      ),
-                    ),
+                    _buildHeadline(context),
+                    const SizedBox(height: 4),
+                    _buildPreview(context),
+                    const SizedBox(height: 7),
+                    _buildMeta(context),
                   ],
                 ),
               ),
+              if (hasCover) ...[
+                const SizedBox(width: 12),
+                _StoryThumbnail(url: coverUrl),
+              ],
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _buildHeadline(BuildContext context) {
+    final item = widget.item;
+    final nameStyle = AppTypography.uiBody.copyWith(
+      fontSize: 14.5,
+      height: 1.35,
+      fontWeight: item.isRead ? FontWeight.w600 : FontWeight.w700,
+      color: AppColors.textPrimary,
+    );
+    final actionStyle = AppTypography.uiBody.copyWith(
+      fontSize: 14.5,
+      height: 1.35,
+      fontWeight: FontWeight.w400,
+      color: AppColors.textSecondary,
+    );
+
+    switch (item.type) {
+      case 'story_like':
+        return Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: _actorLabel, style: nameStyle),
+              TextSpan(text: ' liked your story', style: actionStyle),
+            ],
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        );
+      case 'story_comment':
+        return Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: _actorLabel, style: nameStyle),
+              TextSpan(text: ' commented on your story', style: actionStyle),
+            ],
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        );
+      case 'story_reported':
+        return Text(
+          'Your story was reported',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: nameStyle,
+        );
+      default:
+        return Text(
+          item.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: nameStyle,
+        );
+    }
+  }
+
+  Widget _buildPreview(BuildContext context) {
+    final item = widget.item;
+    final title = _storyTitle;
+
+    switch (item.type) {
+      case 'story_like':
+      case 'story_reported':
+        if (title == null) return const SizedBox.shrink();
+        return Text(
+          '“$title”',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.pullQuote.copyWith(
+            fontSize: 13.5,
+            height: 1.4,
+            color: AppColors.textSecondary,
+          ),
+        );
+      case 'story_comment':
+        final comment = item.commentPreview?.trim();
+        return Text(
+          comment == null || comment.isEmpty
+              ? 'Open the story to read the full comment.'
+              : '“$comment”',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.pullQuote.copyWith(
+            fontSize: 14,
+            height: 1.45,
+            color: AppColors.textPrimary,
+          ),
+        );
+      default:
+        if (item.body.trim().isEmpty) return const SizedBox.shrink();
+        return Text(
+          item.body,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.uiBody.copyWith(
+            fontSize: 13,
+            height: 1.45,
+            color: AppColors.textSecondary,
+          ),
+        );
+    }
+  }
+
+  Widget _buildMeta(BuildContext context) {
+    final item = widget.item;
+    final showStoryTitle = item.type == 'story_comment' && _storyTitle != null;
+    final metaStyle = AppTypography.captionMeta.copyWith(
+      color: AppColors.textTertiary,
+      fontSize: 11.5,
+    );
+
+    return Row(
+      children: [
+        Text(_timestamp(item.createdAt), style: metaStyle),
+        if (showStoryTitle) ...[
+          Text(' · ', style: metaStyle),
+          Flexible(
+            child: Text(
+              _storyTitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: metaStyle,
+            ),
+          ),
+        ],
+        if (!item.isRead) ...[
+          const SizedBox(width: 8),
+          Semantics(
+            label: 'Unread',
+            child: Container(
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(
+                color: AppColors.burntSienna,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _NotificationAvatar extends StatelessWidget {
+  const _NotificationAvatar({
+    required this.item,
+    required this.accent,
+    required this.tileColor,
+    required this.opening,
+  });
+
+  final UserNotificationModel item;
+  final Color accent;
+  final Color tileColor;
+  final bool opening;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = item.actorName?.trim();
+    final hasActor = name != null && name.isNotEmpty;
+    final imageUrl = item.actorAvatarUrl?.trim();
+
+    Widget core;
+    if (opening) {
+      core = Container(
+        width: 46,
+        height: 46,
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: .10),
+          shape: BoxShape.circle,
+        ),
+        alignment: Alignment.center,
+        child: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2, color: accent),
+        ),
+      );
+    } else if (hasActor) {
+      core = ClipOval(
+        child: SizedBox(
+          width: 46,
+          height: 46,
+          child: imageUrl != null && imageUrl.isNotEmpty
+              ? Image.network(
+                  imageUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => _initialsAvatar(name),
+                )
+              : _initialsAvatar(name),
+        ),
+      );
+    } else {
+      core = Container(
+        width: 46,
+        height: 46,
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: .10),
+          shape: BoxShape.circle,
+        ),
+        alignment: Alignment.center,
+        child: Icon(item.icon, size: 21, color: accent),
+      );
+    }
+
+    if (!hasActor || opening) return core;
+
+    return SizedBox(
+      width: 50,
+      height: 50,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(top: 0, left: 0, child: core),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Container(
+              width: 19,
+              height: 19,
+              decoration: BoxDecoration(
+                color: accent,
+                shape: BoxShape.circle,
+                border: Border.all(color: tileColor, width: 2),
+              ),
+              alignment: Alignment.center,
+              child: Icon(item.icon, size: 10, color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _initialsAvatar(String? name) {
+    return Container(
+      color: AppColors.warmSand.withValues(alpha: .75),
+      alignment: Alignment.center,
+      child: Text(
+        _notificationInitials(name),
+        style: AppTypography.uiBodyMedium.copyWith(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: AppColors.espresso,
+        ),
+      ),
+    );
+  }
+}
+
+class _StoryThumbnail extends StatelessWidget {
+  const _StoryThumbnail({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 58,
+      height: 58,
+      decoration: BoxDecoration(
+        color: AppColors.surfaceWarmLight,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.hairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Image.network(
+        url,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => const Center(
+          child: Icon(
+            Icons.menu_book_outlined,
+            size: 20,
+            color: AppColors.textTertiary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _notificationInitials(String? name) {
+  final trimmed = name?.trim() ?? '';
+  if (trimmed.isEmpty) return '?';
+  final parts = trimmed.split(RegExp(r'\s+'));
+  if (parts.length == 1) return parts.first[0].toUpperCase();
+  return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
 }
