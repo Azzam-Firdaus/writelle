@@ -414,6 +414,67 @@ END;
 $$;
 
 
+-- Guard story writes: keep publication time stable and honour quarantine.
+CREATE SCHEMA IF NOT EXISTS private;
+
+CREATE OR REPLACE FUNCTION private.guard_story_writes()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    NEW.deleted_at := NULL;
+    NEW.deleted_by_curator := FALSE;
+
+    IF NEW.status = 'published' THEN
+      NEW.published_at := pg_catalog.now();
+    ELSE
+      NEW.published_at := NULL;
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  NEW.user_id := OLD.user_id;
+  NEW.created_at := OLD.created_at;
+
+  IF NOT public.is_admin() THEN
+    NEW.deleted_by_curator := OLD.deleted_by_curator;
+
+    IF OLD.deleted_by_curator THEN
+      NEW.deleted_at := OLD.deleted_at;
+      NEW.status := OLD.status;
+    END IF;
+  END IF;
+
+  IF NEW.status = 'published' THEN
+    NEW.published_at := CASE
+      WHEN OLD.status = 'published'
+        THEN COALESCE(OLD.published_at, OLD.created_at, pg_catalog.now())
+      ELSE pg_catalog.now()
+    END;
+  ELSE
+    NEW.published_at := OLD.published_at;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.guard_story_writes() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS tr_guard_story_writes ON public.stories;
+CREATE TRIGGER tr_guard_story_writes
+BEFORE INSERT OR UPDATE OF
+  user_id, category_id, title, content, is_anonymous, cover_url,
+  status, deleted_at, published_at
+ON public.stories
+FOR EACH ROW
+EXECUTE FUNCTION private.guard_story_writes();
+
+
 -- ------------------------------------------------------------------------------
 -- 13. ROW LEVEL SECURITY (RLS) POLICIES
 -- ------------------------------------------------------------------------------
@@ -943,14 +1004,17 @@ CREATE OR REPLACE FUNCTION public.increment_story_views(story_id UUID)
 RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 BEGIN
   UPDATE public.stories
-  SET views_count = views_count + 1
-  WHERE id = story_id;
+  SET views_count = COALESCE(views_count, 0) + 1
+  WHERE id = story_id
+    AND status = 'published'
+    AND deleted_at IS NULL;
 END;
 $$;
+REVOKE ALL ON FUNCTION public.increment_story_views(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.increment_story_views(UUID) TO anon, authenticated;
 
 -- 14.12 User account deletion (Google Play Store compliance)
@@ -1183,6 +1247,23 @@ GRANT EXECUTE ON FUNCTION public.record_audit_log_admin(VARCHAR, VARCHAR, TEXT, 
 REVOKE UPDATE ON TABLE public.profiles FROM anon, authenticated;
 GRANT UPDATE (pen_name, bio, avatar_url, updated_at)
 ON TABLE public.profiles TO authenticated;
+
+-- Keep counters, moderation fields, and publication time server-owned.
+REVOKE INSERT, UPDATE ON TABLE public.stories FROM anon;
+REVOKE INSERT, UPDATE ON TABLE public.stories FROM authenticated;
+GRANT INSERT (
+  user_id, category_id, title, content, is_anonymous, cover_url, status
+) ON TABLE public.stories TO authenticated;
+GRANT UPDATE (
+  category_id, title, content, is_anonymous, cover_url,
+  status, deleted_at, updated_at
+) ON TABLE public.stories TO authenticated;
+
+-- Report status and timestamps are assigned by the database.
+REVOKE INSERT ON TABLE public.reports FROM anon, authenticated;
+GRANT INSERT (story_id, reporter_id, reason, details)
+ON TABLE public.reports TO authenticated;
+-- story_comment_reports lives in 20261201_story_comments_notifications.sql.
 
 -- Explicit permissions guaranteeing seamless offline sync & upsert operations
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.follows TO anon, authenticated, service_role;
