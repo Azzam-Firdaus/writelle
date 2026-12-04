@@ -53,16 +53,29 @@ class WrittleStorageCleanup {
   static Future<void> removeAll(
     SupabaseClient? client,
     Iterable<String?> urls,
-  ) async {
+  ) {
     final paths = <String>{};
     for (final url in urls) {
       final path = pathFromPublicUrl(url);
       if (path != null) paths.add(path);
     }
-    if (client == null || paths.isEmpty) return;
+    return removePaths(client, paths);
+  }
+
+  /// Deletes object paths that did not come from a URL (for example a list
+  /// returned by a server-side storage audit).
+  static Future<void> removePaths(
+    SupabaseClient? client,
+    Iterable<String> paths,
+  ) async {
+    final cleanPaths = paths
+        .map((path) => path.trim())
+        .where((path) => path.isNotEmpty)
+        .toSet();
+    if (client == null || cleanPaths.isEmpty) return;
 
     try {
-      await client.storage.from(bucket).remove(paths.toList());
+      await client.storage.from(bucket).remove(cleanPaths.toList());
     } catch (error) {
       debugPrint('[WrittleStorageCleanup] Could not remove files: $error');
     }

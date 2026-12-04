@@ -833,6 +833,9 @@ class AdminRepository {
             coverUrls.whereType<String>(),
           );
         }
+        // Also sweep files that were orphaned before storage cleanup existed.
+        // This is best-effort and never affects the purge result.
+        await _cleanupOrphanedStoryStorage();
         if (count > 0) {
           debugPrint(
             '[AdminRepository] Purged $count stories past the 14-day retention window.',
@@ -850,6 +853,30 @@ class AdminRepository {
         '[AdminRepository] Purge skipped (${kind.name}): ${_purgeFailureHint(kind)}',
       );
       return 0;
+    }
+  }
+
+  /// Removes story_covers objects that no story cover or profile avatar points
+  /// at. The server audit is admin-gated; failures stay in the log because a
+  /// storage sweep must never break the retention purge or CMS loading.
+  Future<void> _cleanupOrphanedStoryStorage() async {
+    final client = _supabase;
+    if (client == null) return;
+    try {
+      final response = await client
+          .rpc('list_orphaned_story_storage')
+          .timeout(purgeTimeout);
+      final paths = response is List
+          ? response.whereType<String>()
+          : const <String>[];
+      if (paths.isNotEmpty) {
+        await WrittleStorageCleanup.removePaths(client, paths);
+        debugPrint(
+          '[AdminRepository] Removed ${paths.length} orphaned storage files.',
+        );
+      }
+    } catch (e) {
+      debugPrint('[AdminRepository] Orphan storage sweep skipped: $e');
     }
   }
 

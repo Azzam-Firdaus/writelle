@@ -137,6 +137,58 @@ $$;
 REVOKE ALL ON FUNCTION public.cleanup_expired_deleted_stories() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cleanup_expired_deleted_stories() TO authenticated;
 
+-- 5. One-time orphan audit ---------------------------------------------------
+-- Lists bucket objects that no story cover or profile avatar references. The
+-- admin client deletes the returned paths through the Storage API, because
+-- deleting storage.objects rows from SQL would leave the actual files behind.
+
+CREATE OR REPLACE FUNCTION public.list_orphaned_story_storage()
+RETURNS TEXT[]
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  caller_role  TEXT;
+  orphan_names TEXT[];
+BEGIN
+  SELECT p.role
+    INTO caller_role
+    FROM public.profiles AS p
+   WHERE p.id = auth.uid();
+
+  IF caller_role IS DISTINCT FROM 'admin' THEN
+    RAISE EXCEPTION 'Only platform administrators can audit storage.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  WITH referenced AS (
+    SELECT pg_catalog.split_part(
+      pg_catalog.split_part(s.cover_url, '/story_covers/', 2), '?', 1
+    ) AS name
+    FROM public.stories AS s
+    WHERE s.cover_url LIKE '%/story_covers/%'
+    UNION
+    SELECT pg_catalog.split_part(
+      pg_catalog.split_part(p.avatar_url, '/story_covers/', 2), '?', 1
+    ) AS name
+    FROM public.profiles AS p
+    WHERE p.avatar_url LIKE '%/story_covers/%'
+  )
+  SELECT pg_catalog.array_agg(o.name)
+    INTO orphan_names
+    FROM storage.objects AS o
+   WHERE o.bucket_id = 'story_covers'
+     AND o.name <> ''
+     AND o.name NOT IN (SELECT name FROM referenced WHERE name <> '');
+
+  RETURN COALESCE(orphan_names, ARRAY[]::TEXT[]);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.list_orphaned_story_storage() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.list_orphaned_story_storage() TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
 
 COMMIT;
