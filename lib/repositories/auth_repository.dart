@@ -10,6 +10,7 @@ import '../core/cache/cover_cache.dart';
 import '../core/cache/story_offline_cache.dart';
 import '../core/cache/writtle_image_cache.dart';
 import '../core/constants/supabase_constants.dart';
+import '../core/services/storage_cleanup.dart';
 import '../models/story_model.dart';
 import '../models/user_profile_model.dart';
 
@@ -565,6 +566,20 @@ class AuthRepository {
       'updated_at': DateTime.now().toIso8601String(),
     };
 
+    final replacingAvatar =
+        clearAvatar || (avatarUrl != null && avatarUrl.trim().isNotEmpty);
+    String? previousAvatarUrl;
+    if (replacingAvatar) {
+      try {
+        final existing = await client
+            .from('profiles')
+            .select('avatar_url')
+            .eq('id', user.id)
+            .maybeSingle();
+        previousAvatarUrl = (existing?['avatar_url'] as String?)?.trim();
+      } catch (_) {}
+    }
+
     if (clearAvatar) {
       updateData['avatar_url'] = null;
     } else if (avatarUrl != null) {
@@ -579,6 +594,11 @@ class AuthRepository {
         .single();
 
     final updatedProfile = UserProfileModel.fromMap(response);
+    if (replacingAvatar &&
+        previousAvatarUrl != null &&
+        previousAvatarUrl != updatedProfile.avatarUrl) {
+      await WrittleStorageCleanup.removeByUrl(client, previousAvatarUrl);
+    }
     await saveLocalCachedProfile(updatedProfile);
     if (updatedProfile.avatarUrl != null &&
         updatedProfile.avatarUrl!.trim().isNotEmpty) {
@@ -1002,19 +1022,48 @@ class AuthRepository {
     final user = client.auth.currentUser;
     if (user == null) throw Exception('No authenticated user found to delete.');
 
+    // Collect storage files before the rows disappear.
+    String? avatarUrl;
+    final coverUrls = <String?>[];
+    try {
+      final profile = await client
+          .from('profiles')
+          .select('avatar_url')
+          .eq('id', user.id)
+          .maybeSingle();
+      avatarUrl = (profile?['avatar_url'] as String?)?.trim();
+    } catch (_) {}
+    try {
+      final stories = await client
+          .from('stories')
+          .select('cover_url')
+          .eq('user_id', user.id);
+      for (final story in stories as List) {
+        coverUrls.add(((story as Map)['cover_url'] as String?)?.trim());
+      }
+    } catch (_) {}
+
+    var accountDeleted = false;
     try {
       // 1. Call dedicated RPC function with SECURITY DEFINER
       await client.rpc('delete_user_account');
+      accountDeleted = true;
     } catch (e) {
       debugPrint('[AuthRepository.deleteAccount] RPC notice: $e');
       // 2. Client-side fallback: Delete user's own profile and stories
       try {
         await client.from('profiles').delete().eq('id', user.id);
+        accountDeleted = true;
       } catch (profileErr) {
         debugPrint(
           '[AuthRepository.deleteAccount] Profile delete notice: $profileErr',
         );
       }
+    }
+
+    if (accountDeleted) {
+      await WrittleStorageCleanup.removeByUrl(client, avatarUrl);
+      await WrittleStorageCleanup.removeAll(client, coverUrls);
     }
 
     // 3. Clear auth session completely

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/cache/cover_cache.dart';
 import '../core/cache/story_offline_cache.dart';
+import '../core/services/storage_cleanup.dart';
 import '../models/category_model.dart';
 import '../models/story_model.dart';
 import 'admin_repository.dart';
@@ -1015,9 +1016,21 @@ class StoryRepository {
       } catch (_) {}
     }
 
+    // Keep the object path before the row disappears.
+    String? coverUrl;
+    try {
+      final coverRow = await client
+          .from('stories')
+          .select('cover_url')
+          .eq('id', storyId)
+          .maybeSingle();
+      coverUrl = (coverRow?['cover_url'] as String?)?.trim();
+    } catch (_) {}
+
     if (isAdmin) {
       final adminRepo = AdminRepository(supabase: client);
       await adminRepo.permanentlyDeleteStory(storyId, storyTitle: storyTitle);
+      await WrittleStorageCleanup.removeByUrl(client, coverUrl);
       return;
     }
 
@@ -1027,6 +1040,7 @@ class StoryRepository {
         'hard_delete_story_user',
         params: {'target_story_id': storyId},
       );
+      await WrittleStorageCleanup.removeByUrl(client, coverUrl);
       return;
     } catch (e) {
       debugPrint('[StoryRepository.permanentlyDeleteStory] RPC notice: $e');
@@ -1050,6 +1064,7 @@ class StoryRepository {
           .delete()
           .eq('id', storyId)
           .eq('user_id', user.id);
+      await WrittleStorageCleanup.removeByUrl(client, coverUrl);
     } catch (e) {
       debugPrint('[StoryRepository.permanentlyDeleteStory] Error: $e');
       rethrow;
@@ -1074,13 +1089,32 @@ class StoryRepository {
       throw Exception('User must be logged in to update stories.');
     }
 
+    final normalizedCoverUrl = coverUrl?.trim();
+    final hasNewCover =
+        normalizedCoverUrl != null && normalizedCoverUrl.isNotEmpty;
+
+    // Remember the previous file so it can be removed once the row points at
+    // the replacement.
+    String? replacedCoverUrl;
+    if (hasNewCover) {
+      try {
+        final existing = await client
+            .from('stories')
+            .select('cover_url')
+            .eq('id', storyId)
+            .eq('user_id', user.id)
+            .maybeSingle();
+        replacedCoverUrl = (existing?['cover_url'] as String?)?.trim();
+      } catch (_) {}
+    }
+
     final updateData = <String, dynamic>{
       'category_id': categoryId,
       'title': title.trim(),
       'content': content.trim(),
       'is_anonymous': isAnonymous,
       'status': isDraft ? 'draft' : 'published',
-      if (coverUrl != null && coverUrl.isNotEmpty) 'cover_url': coverUrl,
+      if (hasNewCover) 'cover_url': normalizedCoverUrl,
       'updated_at': DateTime.now().toIso8601String(),
     };
 
@@ -1104,8 +1138,12 @@ class StoryRepository {
       }
     }
 
-    if (coverUrl != null && coverUrl.trim().isNotEmpty) {
-      CoverCache.set(storyId, coverUrl.trim());
+    if (hasNewCover && updateData.containsKey('cover_url')) {
+      CoverCache.set(storyId, normalizedCoverUrl);
+      if (replacedCoverUrl != null &&
+          replacedCoverUrl != normalizedCoverUrl) {
+        await WrittleStorageCleanup.removeByUrl(client, replacedCoverUrl);
+      }
     }
   }
 

@@ -1087,7 +1087,10 @@ ON storage.objects FOR DELETE
 TO authenticated
 USING (
   bucket_id = 'story_covers'
-  AND owner_id = (SELECT auth.uid()::TEXT)
+  AND (
+    owner_id = (SELECT auth.uid()::TEXT)
+    OR public.is_admin()
+  )
 );
 
 
