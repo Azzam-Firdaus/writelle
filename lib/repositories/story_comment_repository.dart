@@ -118,7 +118,12 @@ class StoryCommentRepository {
       if (error.code == '23505') {
         throw Exception('You have already reported this comment.');
       }
-      rethrow;
+      if (error.code == '42501') {
+        throw Exception(
+          'This comment can no longer be reported. It may have been removed.',
+        );
+      }
+      throw Exception('Could not submit your report. Please try again.');
     }
   }
 }

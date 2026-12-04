@@ -35,6 +35,7 @@ AS $$
 DECLARE
   deleted_count INTEGER;
   caller_role   TEXT;
+  purged_urls   TEXT[];
 BEGIN
   -- GATE OTORISASI: hanya role 'admin'.
   -- Curator, user biasa, dan anon (auth.uid() IS NULL) ditolak.
@@ -49,6 +50,13 @@ BEGIN
   END IF;
 
   -- ==== awal: logika retensi 14 hari, identik dengan schema.sql 14.9 ====
+  SELECT pg_catalog.array_agg(s.cover_url)
+    INTO purged_urls
+    FROM public.stories AS s
+   WHERE s.deleted_at IS NOT NULL
+     AND s.deleted_at < (pg_catalog.now() - INTERVAL '14 days')
+     AND s.cover_url IS NOT NULL;
+
   -- Cascade delete dependent child records first
   DELETE FROM public.likes
   WHERE story_id IN (
@@ -74,7 +82,11 @@ BEGIN
   -- ==== akhir: logika retensi 14 hari ====
 
   GET DIAGNOSTICS deleted_count = ROW_COUNT;
-  RETURN pg_catalog.jsonb_build_object('success', true, 'purged_count', deleted_count);
+  RETURN pg_catalog.jsonb_build_object(
+    'success', true,
+    'purged_count', deleted_count,
+    'cover_urls', COALESCE(pg_catalog.to_jsonb(purged_urls), '[]'::pg_catalog.jsonb)
+  );
 END;
 $$;
 

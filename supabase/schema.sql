@@ -915,11 +915,19 @@ AS $$
 DECLARE
   deleted_count INTEGER;
   caller_role TEXT;
+  purged_urls TEXT[];
 BEGIN
   SELECT p.role INTO caller_role FROM public.profiles AS p WHERE p.id = auth.uid();
   IF caller_role IS DISTINCT FROM 'admin' THEN
     RAISE EXCEPTION 'Only platform administrators can purge expired tales.' USING ERRCODE = '42501';
   END IF;
+
+  SELECT pg_catalog.array_agg(s.cover_url)
+    INTO purged_urls
+    FROM public.stories AS s
+   WHERE s.deleted_at IS NOT NULL
+     AND s.deleted_at < (pg_catalog.now() - INTERVAL '14 days')
+     AND s.cover_url IS NOT NULL;
 
   -- Cascade delete dependent child records first
   DELETE FROM public.likes 
@@ -945,7 +953,11 @@ BEGIN
     AND deleted_at < (pg_catalog.now() - INTERVAL '14 days');
 
   GET DIAGNOSTICS deleted_count = ROW_COUNT;
-  RETURN pg_catalog.jsonb_build_object('success', true, 'purged_count', deleted_count);
+  RETURN pg_catalog.jsonb_build_object(
+    'success', true,
+    'purged_count', deleted_count,
+    'cover_urls', COALESCE(pg_catalog.to_jsonb(purged_urls), '[]'::pg_catalog.jsonb)
+  );
 END;
 $$;
 GRANT EXECUTE ON FUNCTION public.cleanup_expired_deleted_stories() TO authenticated;
@@ -1296,10 +1308,11 @@ CREATE TABLE IF NOT EXISTS public.user_notifications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipient_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   actor_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-  notification_type TEXT NOT NULL CHECK (notification_type IN ('story_like', 'story_reported', 'warning')),
+  notification_type TEXT NOT NULL CHECK (notification_type IN ('story_like', 'story_reported', 'story_comment', 'comment_reply', 'warning')),
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   story_id UUID REFERENCES public.stories(id) ON DELETE SET NULL,
+  comment_id UUID REFERENCES public.story_comments(id) ON DELETE SET NULL,
   target_type TEXT CHECK (target_type IS NULL OR target_type IN ('profile', 'story')),
   is_read BOOLEAN NOT NULL DEFAULT FALSE,
   read_at TIMESTAMPTZ,

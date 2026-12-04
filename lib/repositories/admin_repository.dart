@@ -9,6 +9,7 @@ import '../models/category_model.dart';
 import '../models/story_model.dart';
 import '../core/cache/cover_cache.dart';
 import '../core/cache/story_offline_cache.dart';
+import '../core/services/storage_cleanup.dart';
 
 final adminRepositoryProvider = Provider<AdminRepository>((ref) {
   return AdminRepository();
@@ -822,6 +823,16 @@ class AdminRepository {
       final purged = res is Map ? res['purged_count'] : null;
       if (purged is num) {
         final count = purged.toInt();
+        // The SQL purge cannot touch the storage bucket, so it hands back the
+        // cover URLs it removed. Delete those objects here while the admin is
+        // online; a failure is logged and never blocks the purge itself.
+        final coverUrls = res is Map ? res['cover_urls'] : null;
+        if (coverUrls is List && coverUrls.isNotEmpty) {
+          await WrittleStorageCleanup.removeAll(
+            _supabase,
+            coverUrls.whereType<String>(),
+          );
+        }
         if (count > 0) {
           debugPrint(
             '[AdminRepository] Purged $count stories past the 14-day retention window.',
@@ -1258,19 +1269,47 @@ class AdminRepository {
     );
   }
 
-  /// Deletes a category
+  /// Deletes a category.
+  ///
+  /// Stories reference their realm with a NOT NULL foreign key, so a realm that
+  /// still holds stories cannot be dissolved. Checking first turns the raw
+  /// Postgres foreign-key violation into a message the curator can act on.
   Future<void> deleteCategory(String id, {String? categoryName}) async {
-    _localCategories.removeWhere((c) => c.id == id);
-
     final client = _supabase;
     if (client != null) {
       try {
+        final stories = await client
+            .from('stories')
+            .select('id')
+            .eq('category_id', id)
+            .limit(1)
+            .timeout(const Duration(seconds: 8));
+        if ((stories as List).isNotEmpty) {
+          throw Exception(
+            'This realm still holds stories. Move them to another realm before '
+            'dissolving it.',
+          );
+        }
+
         await client.from('categories').delete().eq('id', id);
+      } on PostgrestException catch (e) {
+        debugPrint('AdminRepository.deleteCategory error: $e');
+        if (e.code == '23503') {
+          throw Exception(
+            'This realm still holds stories. Move them to another realm before '
+            'dissolving it.',
+          );
+        }
+        throw Exception('Could not dissolve this realm. Please try again.');
       } catch (e) {
         debugPrint('AdminRepository.deleteCategory error: $e');
         rethrow;
       }
     }
+
+    // Only forget the realm once the database accepted the delete. Removing it
+    // optimistically left the CMS showing a realm that still existed remotely.
+    _localCategories.removeWhere((c) => c.id == id);
 
     await recordAuditLog(
       action: 'delete_category',

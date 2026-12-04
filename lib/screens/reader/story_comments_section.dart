@@ -75,8 +75,17 @@ class _StoryCommentsSectionState extends ConsumerState<StoryCommentsSection> {
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'story_comments',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'story_id',
+              value: widget.storyId,
+            ),
             callback: (payload) {
-              final storyId = payload.newRecord['story_id'] as String?;
+              // DELETE payloads keep their identifying columns in oldRecord
+              // when the table uses REPLICA IDENTITY FULL.
+              final storyId =
+                  payload.newRecord['story_id'] as String? ??
+                  payload.oldRecord['story_id'] as String?;
               if (storyId != null && storyId != widget.storyId) return;
               _load();
             },

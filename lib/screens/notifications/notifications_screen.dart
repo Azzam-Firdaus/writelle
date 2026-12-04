@@ -333,6 +333,7 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
     try {
       final storyId = widget.item.storyId;
       Widget? destination;
+      var showWarningDetail = false;
 
       if (storyId != null) {
         final story = await ref
@@ -362,11 +363,15 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
           focusCommentId: isComment ? widget.item.commentId : null,
           openCommentsOnEnter: isComment,
         );
+      } else if (widget.item.type == 'warning') {
+        // Account warnings carry no story to open. Show the moderator's note in
+        // place instead of dropping the reader onto their own profile.
+        showWarningDetail = true;
       } else if (widget.item.targetType == 'profile') {
         destination = const ProfileScreen();
       }
 
-      if (destination == null || !mounted) return;
+      if (destination == null && !showWarningDetail) return;
 
       if (!widget.item.isRead) {
         try {
@@ -388,6 +393,11 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
         }
       }
 
+      if (showWarningDetail) {
+        if (mounted) await _showWarningDetail();
+        return;
+      }
+
       if (mounted) {
         await Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => destination!));
@@ -403,6 +413,39 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
     } finally {
       if (mounted) setState(() => _isOpening = false);
     }
+  }
+
+  Future<void> _showWarningDetail() async {
+    final item = widget.item;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface(ctx),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          item.title.trim().isEmpty ? 'Moderation notice' : item.title.trim(),
+          style: AppTypography.storyHeading.copyWith(fontSize: 20),
+        ),
+        content: SingleChildScrollView(
+          child: Text(
+            item.body.trim().isEmpty
+                ? 'A moderator reviewed your account activity.'
+                : item.body.trim(),
+            style: AppTypography.uiBody.copyWith(
+              fontSize: 14.5,
+              height: 1.55,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Understood'),
+          ),
+        ],
+      ),
+    );
   }
 
   Color get _accent {

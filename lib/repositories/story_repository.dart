@@ -1560,28 +1560,24 @@ class StoryRepository {
       if (e.code == '23505' || e.message.contains('unique_story_report')) {
         throw Exception('You have already submitted a report for this story.');
       }
-      // If RLS blocked SELECT returning on inserted row (42501)
-      if (e.code == '42501' ||
-          e.message.contains('row-level security') ||
-          e.message.contains('violates row-level security')) {
-        debugPrint(
-          '[StoryRepository.reportStory] Notice: RLS SELECT restricted on reports, but insert succeeded.',
+      if (e.code == '42501') {
+        throw Exception(
+          'You do not have permission to report this story. Please sign in '
+          'again and retry.',
         );
-        return;
       }
-      rethrow;
+      if (e.code == '23514') {
+        throw Exception('Choose a valid reason before submitting the report.');
+      }
+      debugPrint('[StoryRepository.reportStory] Failed: $e');
+      throw Exception('Could not submit your report. Please try again.');
     } catch (e) {
       final msg = e.toString();
       if (msg.contains('23505') || msg.contains('unique_story_report')) {
         throw Exception('You have already submitted a report for this story.');
       }
-      if (msg.contains('row-level security') || msg.contains('42501')) {
-        debugPrint(
-          '[StoryRepository.reportStory] Notice: RLS SELECT restricted on reports, but insert succeeded.',
-        );
-        return;
-      }
-      rethrow;
+      debugPrint('[StoryRepository.reportStory] Failed: $e');
+      throw Exception('Could not submit your report. Please try again.');
     }
   }
 

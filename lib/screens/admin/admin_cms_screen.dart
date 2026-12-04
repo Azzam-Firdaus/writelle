@@ -947,7 +947,8 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
           ),
         ),
         content: Text(
-          'Are you sure you wish to dissolve the realm "${category.name}"? Stories in this realm will need reclassification.',
+          'Only an empty realm can be dissolved. Move the stories in '
+          '"${category.name}" to another realm first.',
           style: AppTypography.uiBody,
         ),
         actions: [
@@ -977,8 +978,13 @@ class _AdminCmsScreenState extends ConsumerState<AdminCmsScreen>
       _loadAuditLogs();
       ref.invalidate(categoriesProvider);
     } catch (e) {
+      final message = e.toString().replaceFirst('Exception: ', '').trim();
       messenger.showSnackBar(
-        SnackBar(content: Text('Failed to delete realm: $e')),
+        SnackBar(
+          content: Text(
+            message.isEmpty ? 'Could not dissolve this realm.' : message,
+          ),
+        ),
       );
     }
   }

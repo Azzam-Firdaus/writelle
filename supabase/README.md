@@ -17,7 +17,7 @@ migration terbaru.
 - `supabase/config.toml` **belum ada** → Supabase CLI belum ter-link ke project.
 - Migration `20261201_*` s/d `20261205_*` menambahkan fitur `story_comments`
   yang belum sepenuhnya ikut ke `schema.sql`.
-- Migration terakhir: `20261211_storage_admin_cleanup.sql`.
+- Migration terakhir: `20261212_schema_cleanup.sql`.
 
 ## Regenerate snapshot `schema.sql`
 
