@@ -354,7 +354,9 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
         // A comment notification opens the story with the discussion sheet
         // already visible and the specific comment highlighted. Like and
         // report notifications open the story without the comment sheet.
-        final isComment = widget.item.type == 'story_comment';
+        final isComment =
+            widget.item.type == 'story_comment' ||
+            widget.item.type == 'comment_reply';
         destination = StoryReaderScreen(
           story: story,
           focusCommentId: isComment ? widget.item.commentId : null,
@@ -410,6 +412,7 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
       case 'story_reported':
         return AppColors.error;
       case 'story_comment':
+      case 'comment_reply':
         return AppColors.deepOlive;
       default:
         return AppColors.mutedCocoa;
@@ -454,7 +457,8 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
     if (title != null && title.isNotEmpty) return title;
     // Comment notifications store the story title in the body. Like and
     // report bodies are full sentences, so they are not usable as a title.
-    if (widget.item.type == 'story_comment') {
+    if (widget.item.type == 'story_comment' ||
+        widget.item.type == 'comment_reply') {
       final fallback = widget.item.body.trim();
       return fallback.isEmpty ? null : fallback;
     }
@@ -554,6 +558,17 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         );
+      case 'comment_reply':
+        return Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: _actorLabel, style: nameStyle),
+              TextSpan(text: ' replied to your comment', style: actionStyle),
+            ],
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        );
       case 'story_reported':
         return Text(
           'Your story was reported',
@@ -590,6 +605,7 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
           ),
         );
       case 'story_comment':
+      case 'comment_reply':
         final comment = item.commentPreview?.trim();
         return Text(
           comment == null || comment.isEmpty
@@ -620,7 +636,9 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
 
   Widget _buildMeta(BuildContext context) {
     final item = widget.item;
-    final showStoryTitle = item.type == 'story_comment' && _storyTitle != null;
+    final showStoryTitle =
+        (item.type == 'story_comment' || item.type == 'comment_reply') &&
+        _storyTitle != null;
     final metaStyle = AppTypography.captionMeta.copyWith(
       color: AppColors.textTertiary,
       fontSize: 11.5,

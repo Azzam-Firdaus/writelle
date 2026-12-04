@@ -89,6 +89,8 @@ class UserNotificationModel {
         return Icons.flag_outlined;
       case 'story_comment':
         return Icons.chat_bubble_outline;
+      case 'comment_reply':
+        return Icons.reply_rounded;
       default:
         return Icons.warning_amber_rounded;
     }
