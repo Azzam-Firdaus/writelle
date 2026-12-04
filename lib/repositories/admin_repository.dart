@@ -1231,17 +1231,8 @@ class AdminRepository {
     if (trimmedName.isEmpty) throw Exception('Realm name cannot be empty.');
 
     // Update in local cache
-    final idx = _localCategories.indexWhere((c) => c.id == id);
-    if (idx != -1) {
-      _localCategories[idx] = CategoryModel(
-        id: id,
-        name: trimmedName,
-        slug: _localCategories[idx].slug,
-        description: description?.trim(),
-      );
-    }
-
     final client = _supabase;
+
     if (client != null) {
       try {
         await client
@@ -1256,8 +1247,26 @@ class AdminRepository {
             'Supabase RLS permission denied (42501). Run fix_categories_permissions.sql script.',
           );
         }
-        rethrow;
+        if (errStr.contains('duplicate key') ||
+            errStr.contains('23505') ||
+            errStr.contains('unique constraint')) {
+          throw Exception(
+            'A realm with the name "$trimmedName" already exists.',
+          );
+        }
+        throw Exception('Could not update this realm. Please try again.');
       }
+    }
+
+    // Only mirror the change locally once the database accepted it.
+    final idx = _localCategories.indexWhere((c) => c.id == id);
+    if (idx != -1) {
+      _localCategories[idx] = CategoryModel(
+        id: id,
+        name: trimmedName,
+        slug: _localCategories[idx].slug,
+        description: description?.trim(),
+      );
     }
 
     await recordAuditLog(
