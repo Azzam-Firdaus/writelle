@@ -61,3 +61,6 @@ docs/laporan_writtle_per_bab/
 .agents/mcp.json
 .codex/
 .impeccable/
+
+# Catatan pribadi / Obsidian vault, bukan bagian dari aplikasi
+Writtle-Obsidian/
